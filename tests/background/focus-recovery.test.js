@@ -8,7 +8,7 @@ function harness(t) {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   let focused = { id: 1, focused: true };
   const updates = [];
-  globalThis.chrome = { windows: {
+  globalThis.chrome = { runtime: { getContexts: async () => [] }, windows: {
     getLastFocused: async () => focused,
     update: async (id, options) => {
       updates.push({ id, ...options });
@@ -61,6 +61,25 @@ test('an inactive Chrome window does not consume the foreground opportunity', as
   await h.recovery.recover(2, h.signal);
   assert.deepEqual(h.updates, [{ id: 2, focused: true }]);
   await h.recovery.reset();
+});
+
+test('an open toolbar popup allows recovery when its Chrome window reports no focus', async t => {
+  const h = harness(t);
+  await h.recovery.recover(2, h.signal);
+  const getLastFocused = chrome.windows.getLastFocused;
+  chrome.windows.getLastFocused = async () => {
+    const window = await getLastFocused();
+    return window.id === 1 ? { ...window, focused: false } : window;
+  };
+  chrome.runtime.getContexts = async filter => {
+    assert.deepEqual(filter, { contextTypes: ['POPUP'] });
+    return [{ contextType: 'POPUP' }];
+  };
+  t.mock.timers.tick(1000);
+  await h.recovery.recover(2, h.signal);
+  assert.deepEqual(h.updates.map(update => update.id), [2]);
+  await h.recovery.reset();
+  assert.deepEqual(h.updates.map(update => update.id), [2, 1]);
 });
 
 test('a user window switch is never overridden by focus restoration', async t => {

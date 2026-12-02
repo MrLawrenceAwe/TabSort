@@ -21,10 +21,13 @@ export function createPreparationFocusRecovery({ now = Date.now, waitMs = 1000, 
       startedAt ??= now();
       if (signal.aborted || attempted || now() - startedAt < waitMs) return;
       const previous = await chrome.windows.getLastFocused().catch(() => null);
-      // Chrome may be inactive while the user is in another app or PiP.
-      // That is a deferred opportunity, not an attempted recovery. Keep
-      // checking so returning to Chrome can unblock this same attempt.
-      if (signal.aborted || !previous?.focused) return;
+      if (signal.aborted || !previous) return;
+      if (!previous.focused) {
+        // The toolbar popup can hold focus while its Chrome window reports
+        // itself as unfocused. Otherwise wait for the user to return to Chrome.
+        const popups = await chrome.runtime.getContexts({ contextTypes: ['POPUP'] }).catch(() => []);
+        if (signal.aborted || !popups.length) return;
+      }
       attempted = true;
       if (previous.id === windowId) return;
       lease = { windowId, previousId: previous.id, timer: null };

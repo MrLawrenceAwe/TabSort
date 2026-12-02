@@ -20,6 +20,7 @@ or other required interaction may still be skipped after all attempts.
 If initialization stalls for one second, TabSort briefly brings its preparation
 window forward (up to three seconds), then returns focus to your previous window.
 It leaves focus alone if you switch windows yourself during that interval.
+Chrome closes the TabSort toolbar popup if it is open during the focus switch.
 A video you pin during preparation returns pinned, outside its former group.
 
 The optional **Open TikTok picture-in-picture during auto-prepare** setting appears

@@ -26,6 +26,7 @@ export function createPreparationServiceFixture(count, onCreate = () => {}) {
   const moves = [];
   let nextId = count + 1;
   chrome.runtime.getURL = path => `chrome-extension://test/${path}`;
+  chrome.runtime.getContexts = async () => [];
   chrome.runtime.sendMessage = async message => { messages.push(structuredClone(message)); };
   const saved = {};
   const journal = {};
