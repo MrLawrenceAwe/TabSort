@@ -91,11 +91,17 @@ test('ordered ready subset keeps the unfinished readiness count visible', () => 
   resetPopupDom();
   resetPopupState();
   initializePopupDom(document);
-  popupState.sortSummary = { readyCount: 2, sortableCount: 10, readyTabsLeadInOrder: true };
+  const button = document.elements.get('organiseButton');
+  let buttonHidden;
+  button.classList.toggle = (_name, value) => { buttonHidden = value; };
+  popupState.sortSummary = {
+    readyCount: 16, sortableCount: 17, readyTabsLeadInOrder: true, tabOrderMatchesPlan: true,
+  };
   renderPopupControls();
   assert.equal(document.elements.get('organiseStatus').textContent,
-    '2 of 10 sortable tabs ready · Ready tabs in order.');
-  assert.equal(document.elements.get('organiseButton').textContent, 'Organise tabs');
+    '16 of 17 sortable tabs ready · Ready tabs in order.');
+  assert.equal(buttonHidden, true);
+  assert.equal(document.elements.get('organisedBadgeText').textContent, 'Ready tabs already in order');
   resetPopupDom();
   resetPopupState();
 });
@@ -114,7 +120,9 @@ test('organise control hides for an organised layout and returns when the order 
   resetPopupDom();
   resetPopupState();
   initializePopupDom(document);
-  popupState.sortSummary = { readyCount: 3, sortableCount: 3, readyTabsLeadInOrder: true };
+  popupState.sortSummary = {
+    readyCount: 3, sortableCount: 3, readyTabsLeadInOrder: true, tabOrderMatchesPlan: true,
+  };
   popupState.isYouTubeLayoutOrganised = true;
   renderPopupControls();
   assert.equal(hidden.get(button), true);
@@ -124,6 +132,7 @@ test('organise control hides for an organised layout and returns when the order 
 
   popupState.isYouTubeLayoutOrganised = false;
   popupState.sortSummary.readyTabsLeadInOrder = false;
+  popupState.sortSummary.tabOrderMatchesPlan = false;
   renderPopupControls();
   assert.equal(hidden.get(button), false);
   assert.equal(button.textContent, 'Organise tabs');

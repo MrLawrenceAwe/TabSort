@@ -18,19 +18,16 @@ test('shows the organise button when ready videos are behind other tabs', () => 
     readyTabsLeadInOrder: false,
   });
 
-  assert.equal(shouldShowOrganiseButton(sortSummary, false), true);
+  assert.equal(shouldShowOrganiseButton(sortSummary), true);
 });
 
 test('organise button hides for an organised layout and fewer than two ready tabs', () => {
   assert.equal(shouldShowOrganiseButton(createSortSummary({
-    readyCount: 1, readyTabsLeadInOrder: false,
-  }), false), false);
+    readyCount: 1, tabOrderMatchesPlan: false,
+  })), false);
   assert.equal(shouldShowOrganiseButton(createSortSummary({
-    readyCount: 2, sortableCount: 3, readyTabsLeadInOrder: true,
-  }), true), false);
-  assert.equal(shouldShowOrganiseButton(createSortSummary({
-    readyCount: 2, sortableCount: 3, readyTabsLeadInOrder: false,
-  }), false), true);
+    readyCount: 2, sortableCount: 2, tabOrderMatchesPlan: true,
+  })), false);
 });
 
 test('identifies ready tabs that are already in their intended order', () => {
@@ -47,17 +44,23 @@ test('identifies ready tabs that are already in their intended order', () => {
 });
 
 
-test('organise remains available for YouTube pages behind another site and for site grouping', () => {
+test('organise stays hidden for an ordered layout with a waiting video and returns when other tabs need moving', () => {
   const records = [1, 2].map((id, index) => ({ id, index, url: `https://www.youtube.com/watch?v=${id}`,
     loadState: 'loaded', remainingSecondsStale: false, videoDetails: { remainingSeconds: id * 60 } }));
-  const state = deriveSortState(records, { orderedWindowTabs: [...records,
-    { id: 3, index: 2, url: 'https://example.com' },
-    { id: 4, index: 3, url: 'https://www.youtube.com/' },
+  records.push({ id: 3, index: 2, url: 'https://www.youtube.com/watch?v=3',
+    loadState: 'discarded', remainingSecondsStale: true });
+  const otherSite = { id: 4, index: 3, url: 'https://example.com' };
+  const ordered = deriveSortState(records, { orderedWindowTabs: [...records, otherSite] });
+  assert.equal(ordered.sortSummary.readyCount, 2);
+  assert.equal(ordered.sortSummary.readyTabsLeadInOrder, true);
+  assert.equal(ordered.isYouTubeLayoutOrganised, false);
+  assert.equal(shouldShowOrganiseButton(ordered.sortSummary), false);
+
+  const misplacedPage = deriveSortState(records, { orderedWindowTabs: [
+    ...records, otherSite, { id: 5, index: 4, url: 'https://www.youtube.com/' },
   ] });
-  assert.equal(state.sortSummary.readyTabsLeadInOrder, true);
-  assert.equal(state.isYouTubeLayoutOrganised, false);
-  assert.equal(shouldShowOrganiseButton(state.sortSummary, state.isYouTubeLayoutOrganised), true);
-  assert.equal(shouldShowOrganiseButton(createSortSummary({ readyCount: 2, sortableCount: 2, readyTabsLeadInOrder: true }), true), false);
+  assert.equal(misplacedPage.sortSummary.readyTabsLeadInOrder, true);
+  assert.equal(shouldShowOrganiseButton(misplacedPage.sortSummary), true);
 });
 
 test('selected videos do not raise the TikTok option above its preparation threshold', () => {

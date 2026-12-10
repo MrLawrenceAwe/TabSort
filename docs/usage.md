@@ -46,11 +46,11 @@ time. If Chrome cannot put it back to sleep, it stays awake. Awake readings and 
 status refresh while the popup is open, periodically in the background, and before
 organising. Sleeping prepared readings stay cached.
 
-The organise button appears when at least two eligible videos have known times
-and the YouTube layout still needs arranging. **Ready tabs already in order**
-means the ready subset is ordered; other YouTube pages may still need arranging.
-**YouTube tabs organised** means the complete layout is organised, and hides the
-organise button and site-grouping option.
+The organise button and site-grouping option appear when at least two eligible
+videos have known times and organising would move tabs. **Ready tabs already in
+order** means the ready videos are in place. The readiness count stays visible
+while some videos still need times. **YouTube tabs organised** confirms all
+sortable videos have known times and the layout is in order.
 
 ## Sorting and Chrome groups
 

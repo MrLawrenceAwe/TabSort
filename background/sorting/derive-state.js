@@ -47,16 +47,14 @@ export function deriveSortState(records, { orderedWindowTabs = [] } = {}) {
     (id, index) => currentOrder[index] === id,
   );
 
-  const allSortableTabsReady = sortableRecords.length > 1 && waitingTabIds.length === 0;
-  const tabStripMatchesPlan =
-    !hasTabStripState ||
-    expectedTabOrder.every((id, index) => unpinnedTabIds[index] === id);
   // Compare with the achievable plan: existing groups stay contiguous, even
   // when they contain other sites or videos with different remaining times.
+  const tabOrderMatchesPlan = tabIdsEqual(
+    currentOrder,
+    hasTabStripState ? expectedTabOrder : targetVideoTabOrder,
+  );
   const isYouTubeLayoutOrganised =
-    allSortableTabsReady &&
-    (hasTabStripState || tabIdsEqual(sortableTabIds, readyTabIdsByRemainingTime)) &&
-    tabStripMatchesPlan;
+    sortableRecords.length > 1 && waitingTabIds.length === 0 && tabOrderMatchesPlan;
   return {
     trackedTabOrder,
     targetVideoTabOrder,
@@ -65,6 +63,7 @@ export function deriveSortState(records, { orderedWindowTabs = [] } = {}) {
       sortableCount: sortableRecords.length,
       readyCount: readyRecords.length,
       readyTabsLeadInOrder,
+      tabOrderMatchesPlan,
     }),
   };
 }

@@ -37,8 +37,8 @@ function updateOrganisedBadge(organisedBadge, visible) {
   }
 }
 
-export function shouldShowOrganiseButton(sortSummary, isYouTubeLayoutOrganised) {
-  return sortSummary.readyCount >= 2 && !isYouTubeLayoutOrganised;
+export function shouldShowOrganiseButton(sortSummary) {
+  return sortSummary.readyCount >= 2 && !sortSummary.tabOrderMatchesPlan;
 }
 
 export function shouldShowTikTokPipOption(preparationCandidateCount) {
@@ -74,10 +74,7 @@ export function renderPopupControls() {
   const status = getPopupElement('organiseStatus');
   const organiseButton = getPopupElement('organiseButton');
   const organisedBadge = getPopupElement('organisedBadge');
-  const shouldShowOrganise = shouldShowOrganiseButton(
-    popupState.sortSummary,
-    popupState.isYouTubeLayoutOrganised,
-  );
+  const shouldShowOrganise = shouldShowOrganiseButton(popupState.sortSummary);
 
   const badgeEligible = isOrganisedBadgeEligible(
     popupState.sortSummary,
