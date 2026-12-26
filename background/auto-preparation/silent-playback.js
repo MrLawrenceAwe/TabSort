@@ -21,10 +21,15 @@ export function controlSilentPlayback(videoId, token, operation) {
   const player = video.closest?.('.html5-video-player') ||
     document.querySelector(isShort ? '#shorts-player' : '#movie_player');
   const isAdvert = () => player?.classList?.contains('ad-showing') === true;
+  const data = player?.getVideoData?.();
+  // Live players can have infinite duration. Let the worker read that status
+  // immediately, even when playback has not started.
+  if (data?.isLive === true && !isAdvert() && (!data.video_id || data.video_id === videoId)) {
+    return operation === 'metrics' ? { url: location.href, isLive: true } : true;
+  }
   if (operation === 'metrics') {
-    const data = player?.getVideoData?.();
     if (data?.video_id && data.video_id !== videoId) return null;
-    if (player?.classList?.contains('ad-showing') || video.seeking || !video.paused ||
+    if (isAdvert() || video.seeking || !video.paused ||
         video.readyState < 1 || !Number.isFinite(video.duration) || video.duration <= 0 ||
         !Number.isFinite(video.currentTime)) return null;
     return {
@@ -33,7 +38,7 @@ export function controlSilentPlayback(videoId, token, operation) {
       playbackMetricsReady: true,
       mediaDurationSeconds: video.duration,
       positionSeconds: video.currentTime,
-      isLive: data?.isLive === true,
+      isLive: false,
     };
   }
   if (store.current?.token === token && store.current.video === video) {

@@ -14,35 +14,32 @@ const COLUMNS = Object.freeze([
 ]);
 
 export function renderTabRow(row, tabRecord, isYouTubeLayoutOrganised, requestAction) {
-  const titleCell = row.insertCell(0);
+  const columnCount = isYouTubeLayoutOrganised ? 3 : 4;
+  if (row.cells.length && row.cells.length !== columnCount) row.replaceChildren();
+  const titleCell = row.cells[0] ?? row.insertCell(0);
   titleCell.textContent = tabRecord.videoDetails?.title || tabRecord.browserTitle || tabRecord.url;
   titleCell.title = titleCell.textContent;
 
   const guidance = determineTabGuidance(tabRecord);
-  if (guidance === TAB_GUIDANCE.RELOAD_TAB) {
-    row.classList.add('reload-required-row');
-  }
+  row.classList.toggle('reload-required-row', guidance === TAB_GUIDANCE.RELOAD_TAB);
   if (!isYouTubeLayoutOrganised) {
-    insertGuidanceCell(row, tabRecord, guidance, requestAction);
+    renderGuidanceCell(row, tabRecord, guidance, requestAction);
   }
 
-  insertInfoCells(row, tabRecord, guidance);
+  const firstInfoColumn = isYouTubeLayoutOrganised ? 1 : 2;
+  COLUMNS.forEach((column, offset) => {
+    const index = firstInfoColumn + offset;
+    const cell = row.cells[index] ?? row.insertCell(index);
+    cell.className = column.key;
+    cell.textContent = column.getter(tabRecord, guidance);
+  });
 
   const isReadyToSort = !tabRecord.pinned && !tabRecord.isLive && hasReadyRemainingTime(tabRecord);
-  if (isReadyToSort && !isYouTubeLayoutOrganised) row.classList.add('ready-row');
+  row.classList.toggle('ready-row', isReadyToSort && !isYouTubeLayoutOrganised);
 }
 
-function insertInfoCells(row, record, guidance) {
-  COLUMNS.forEach((column) => {
-    const cell = row.insertCell(row.cells.length);
-    cell.className = column.key;
-    const value = column.getter(record, guidance);
-    cell.textContent = value;
-  });
-}
-
-function insertGuidanceCell(row, record, guidance, requestAction) {
-  const cell = row.insertCell(1);
+function renderGuidanceCell(row, record, guidance, requestAction) {
+  const cell = row.cells[1] ?? row.insertCell(1);
   cell.className = 'next-step';
   if (record.autoPreparationInProgress) {
     cell.textContent = 'Preparing in another window';
@@ -58,16 +55,19 @@ function insertGuidanceCell(row, record, guidance, requestAction) {
     return;
   }
 
-  const actionButton = createActionButton(
-    row.ownerDocument ?? globalThis.document,
-    getTabGuidanceLabel(guidance),
-    guidance === TAB_GUIDANCE.RELOAD_TAB
-      ? RUNTIME_MESSAGE_TYPES.RELOAD_TAB
-      : RUNTIME_MESSAGE_TYPES.ACTIVATE_TAB,
-    record.id,
-    requestAction,
-  );
-  cell.appendChild(actionButton);
+  const actionType = guidance === TAB_GUIDANCE.RELOAD_TAB
+    ? RUNTIME_MESSAGE_TYPES.RELOAD_TAB
+    : RUNTIME_MESSAGE_TYPES.ACTIVATE_TAB;
+  const label = getTabGuidanceLabel(guidance);
+  const existing = cell.firstElementChild;
+  if (existing?.getAttribute('data-action-type') === actionType) {
+    if (!existing.disabled && existing.textContent !== label) existing.textContent = label;
+    return;
+  }
+  cell.textContent = '';
+  cell.appendChild(createActionButton(
+    row.ownerDocument ?? globalThis.document, label, actionType, record.id, requestAction,
+  ));
 }
 
 function createActionButton(runtimeDocument, text, actionType, tabId, requestAction) {
@@ -83,8 +83,9 @@ function createActionButton(runtimeDocument, text, actionType, tabId, requestAct
     actionButton.textContent = actionType === RUNTIME_MESSAGE_TYPES.RELOAD_TAB
       ? 'Reloading…'
       : 'Switching…';
-    const didSucceed = await requestAction?.(actionType, { tabId });
-    if (!didSucceed) {
+    try {
+      await requestAction?.(actionType, { tabId });
+    } finally {
       actionButton.disabled = false;
       actionButton.removeAttribute?.('aria-busy');
       actionButton.textContent = originalText;

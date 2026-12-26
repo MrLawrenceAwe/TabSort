@@ -16,7 +16,7 @@ import { shouldRefreshRecordMetrics } from '../../shared/tabs/refresh-policy.js'
 import { getPreparationWindowId } from '../auto-preparation/state.js';
 import { logDebug } from '../../shared/log.js';
 
-const SNAPSHOT_REFRESH_WAIT_MS = 250;
+const PLAYBACK_REFRESH_WAIT_MS = 250;
 const snapshotRefreshes = new Map();
 
 async function refreshSnapshotPlayback(windowId) {
@@ -28,13 +28,16 @@ async function refreshSnapshotPlayback(windowId) {
       .finally(() => snapshotRefreshes.delete(windowId));
     snapshotRefreshes.set(windowId, refresh);
   }
-  // Fast reads are included in the response. Slow reads continue broadcasting
-  // updates without holding the popup open or starting duplicate batches.
+  await waitForPlaybackRefresh(refresh);
+}
+
+// Continue slow reads in the background, with one deadline for the whole batch.
+async function waitForPlaybackRefresh(refresh) {
   let timer;
   try {
-    await Promise.race([
-      refresh,
-      new Promise(resolve => { timer = setTimeout(resolve, SNAPSHOT_REFRESH_WAIT_MS); }),
+    return await Promise.race([
+      refresh.then(() => true),
+      new Promise(resolve => { timer = setTimeout(() => resolve(false), PLAYBACK_REFRESH_WAIT_MS); }),
     ]);
   } finally {
     clearTimeout(timer);
@@ -134,7 +137,11 @@ export async function handleOrganiseTabs(message) {
     };
   }
 
-  await collectPlaybackMetricsBatch(listTabIds(), { shouldRefresh: shouldRefreshRecordMetrics });
+  const finished = await waitForPlaybackRefresh(collectPlaybackMetricsBatch(listTabIds(), {
+    shouldRefresh: record => !record.pinned && !record.isLive && shouldRefreshRecordMetrics(record),
+  }));
+  // A partial batch has applied its fast readings but has not derived the order yet.
+  if (!finished && isSyncTokenCurrent(reconciliation.syncToken)) updateSortStateAndBroadcast();
 
   const resolvedTargetWindowId = reconciliation.windowId;
   const organisationResult = await organiseTabs(resolvedTargetWindowId, {

@@ -507,3 +507,16 @@ test('Shorts preparation uses the Shorts player rather than the empty watch-page
   assert.equal(controlSilentPlayback('one', 'session', 'metrics').positionSeconds, 12);
   assert.equal(h.video.paused, true);
 });
+
+test('an identified live stream needs neither playback nor a finite duration', () => {
+  const h = harness({ muted: true });
+  h.video.duration = Infinity;
+  h.video.getVideoData = () => ({ video_id: 'one', isLive: true });
+  assert.equal(h.start(), true);
+  assert.deepEqual(h.events, []);
+  const result = controlSilentPlayback('one', 'session', 'metrics');
+  assert.equal(result.isLive, true);
+  assert.equal(result.url, location.href);
+  h.video.getVideoData = () => ({ video_id: 'previous', isLive: true });
+  assert.equal(controlSilentPlayback('one', 'session', 'metrics'), null);
+});

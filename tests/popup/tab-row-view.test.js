@@ -109,8 +109,9 @@ function createFakeRow() {
   return {
     cells: [],
     classList: {
-      add(...names) {
-        names.forEach((name) => classNames.add(name));
+      toggle(name, enabled) {
+        if (enabled) classNames.add(name);
+        else classNames.delete(name);
       },
       contains(name) {
         return classNames.has(name);

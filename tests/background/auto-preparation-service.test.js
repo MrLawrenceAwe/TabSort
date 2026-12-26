@@ -402,3 +402,18 @@ test('awake preparation results survive completion while a different window is t
     await stopAutoPreparation();
   }
 });
+
+test('Stop releases the window for browsing and the next run removes only stale progress', async () => {
+  const h = createPreparationServiceFixture(1);
+  chrome.tabs.sendMessage = async () => null;
+  assert.equal((await startAutoPreparation({ windowId: 1 })).ok, true);
+  const windowId = getPreparationWindowId();
+  const progress = await chrome.tabs.create({ windowId, url: chrome.runtime.getURL('preparation/progress.html') });
+  const browsing = await chrome.tabs.create({ windowId, url: 'about:blank' });
+  await stopAutoPreparation();
+  assert.equal(getPreparationWindowId(), null);
+  assert.ok(h.tabs.has(progress.id));
+  assert.equal((await startAutoPreparation({ windowId: 1 })).ok, true);
+  assert.ok(!h.tabs.has(progress.id));
+  assert.ok(h.tabs.has(browsing.id));
+});

@@ -30,6 +30,9 @@ const focusRecovery = createPreparationFocusRecovery();
 const preparationRecordsById = new Map();
 let startAbortController = null;
 let recoveryPromise = null;
+// Retain the stopped progress page for cleanup without excluding its window
+// from snapshot requests or focus tracking.
+let stoppedProgressWindowId = null;
 
 async function clearPreparationSession() {
   await silentPlayback.stop();
@@ -161,19 +164,10 @@ const runner = createAutoPreparationRunner({
   },
   async cleanup({ completed } = {}) {
     await clearPreparationSession();
-    // A normal run leaves only our progress page in the preparation window.
-    // Removing it lets Chrome close that otherwise-empty window. Keep the page
-    // after a stopped run so its status remains available to the user.
-    if (completed) {
-      const preparationWindowId = getPreparationWindowId();
-      if (preparationWindowId != null) {
-        // Removing the last tab closes the window and can synchronously fire
-        // windows.onRemoved. Clear its ID first so that expected completion
-        // cannot be mistaken for the user cancelling the preparation window.
-        setPreparationWindowId(null);
-        await workspace.removeProgressTabs(preparationWindowId);
-      }
-    }
+    const windowId = getPreparationWindowId();
+    setPreparationWindowId(null);
+    if (completed && windowId != null) await workspace.removeProgressTabs(windowId);
+    else stoppedProgressWindowId = windowId;
   },
   publish(autoPreparation) {
     void queueAutoPreparationToolbarIndicator(autoPreparation);
@@ -212,11 +206,11 @@ export async function startAutoPreparation(message) {
       ? await openTikTokPipForAutoPreparation(result.windowId, { signal })
       : null;
     if (signal.aborted) return { ok: false, error: 'startCancelled' };
-    const existing = getPreparationWindowId();
+    const existing = stoppedProgressWindowId;
     if (existing != null) {
       const removed = await workspace.removeProgressTabs(existing, { signal });
       if (!removed) return { ok: false, error: 'startCancelled' };
-      setPreparationWindowId(null);
+      stoppedProgressWindowId = null;
       if (signal.aborted) return { ok: false, error: 'startCancelled' };
     }
     for (const record of candidates) preparationRecordsById.set(record.id, record);
@@ -273,6 +267,7 @@ export async function stopAndReturnPreparationVideo(placeholderTab) {
 }
 
 export function onAutoPreparationWindowRemoved(windowId) {
+  if (windowId === stoppedProgressWindowId) stoppedProgressWindowId = null;
   if (windowId === getPreparationWindowId()) {
     setPreparationWindowId(null);
     void runner.stop('Preparation window closed. Use the placeholder to reopen its video.');

@@ -94,3 +94,25 @@ test('snapshot refresh preserves keyboard focus on the same tab action', async (
   await expect(reloadButton).toHaveCount(0);
   await expect(otherControl).not.toBeFocused();
 });
+
+test('a pointer click survives a snapshot between press and release', async ({ context, extensionId }) => {
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${extensionId}/popup/popup.html`);
+  await popup.evaluate(async () => {
+    window.dispatchEvent(new Event('unload'));
+    const { renderTabList } = await import(chrome.runtime.getURL('popup/tab-list-view.js'));
+    const actions = [];
+    const render = index => renderTabList([
+      { id: 7, index, loadState: 'discarded', videoDetails: { title: 'Sleeping' } },
+    ], { requestAction: (type, data) => actions.push({ type, data }) });
+    window.clickFixture = { actions, render };
+    render(0);
+  });
+  const button = popup.getByRole('button', { name: 'View tab', exact: true });
+  await button.hover();
+  await popup.mouse.down();
+  await popup.evaluate(() => window.clickFixture.render(1));
+  await popup.mouse.up();
+  expect(await popup.evaluate(() => window.clickFixture.actions))
+    .toEqual([{ type: 'activateTab', data: { tabId: 7 } }]);
+});

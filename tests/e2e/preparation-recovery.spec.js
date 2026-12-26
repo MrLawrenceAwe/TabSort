@@ -101,3 +101,40 @@ test('reopening a closed video from an old placeholder leaves the next run runni
   await expect(placeholder).toHaveURL(original.url);
   expect(await status()).toBe('running');
 });
+
+test('a stopped preparation window can be reused after closing progress', async ({ context, worker, extensionId }) => {
+  const { popup, original } = await startWaitingVideo({ context, worker, extensionId });
+  const windowId = await worker.evaluate(async id => (await chrome.tabs.get(id)).windowId, original.id);
+  await popup.evaluate(() => chrome.runtime.sendMessage({ type: 'stopAutoPreparation' }));
+  const newTabId = await worker.evaluate(async windowId => {
+    const tab = await chrome.tabs.create({ windowId, url: 'https://www.youtube.com/watch?v=reused' });
+    const [progress] = await chrome.tabs.query({ windowId, url: chrome.runtime.getURL('preparation/progress.html') });
+    await chrome.tabs.remove(progress.id);
+    return tab.id;
+  }, windowId);
+  await expect.poll(() => popup.evaluate(async windowId => {
+    const snapshot = await chrome.runtime.sendMessage({ type: 'getTabSnapshot', windowId });
+    return snapshot.trackedTabOrder;
+  }, windowId)).toEqual([newTabId]);
+});
+
+test('auto-prepare skips a live player without waiting for a finite duration', async ({ context, extensionId }) => {
+  await context.route('https://www.youtube.com/**', route => route.fulfill({
+    contentType: 'text/html',
+    body: `<title>Stream</title><div id="movie_player"><video muted></video></div>
+      <script>
+        const video = document.querySelector('video');
+        Object.defineProperty(video, 'duration', { value: Infinity });
+        document.querySelector('#movie_player').getVideoData = () => ({ video_id: 'stream', isLive: true });
+      </script>`,
+  }));
+  const video = await context.newPage();
+  await video.goto('https://www.youtube.com/watch?v=stream');
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${extensionId}/popup/popup.html`);
+  await popup.getByRole('button', { name: 'Auto-prepare tabs', exact: true }).click();
+  await expect.poll(() => popup.evaluate(async () =>
+    (await chrome.runtime.sendMessage({ type: 'getAutoPreparation' })).autoPreparation,
+  )).toMatchObject({ status: 'complete', skipped: 1, ready: 0 });
+  expect(await video.locator('video').evaluate(v => v.muted && v.paused)).toBe(true);
+});
