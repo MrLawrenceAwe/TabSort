@@ -75,3 +75,29 @@ test('worker restart recovers after session storage and the placeholder are lost
     group: { title: 'Recovery videos', color: 'blue' },
   });
 });
+
+test('reopening a closed video from an old placeholder leaves the next run running', async ({ context, worker, extensionId }) => {
+  const { popup, original } = await startWaitingVideo({ context, worker, extensionId });
+  const placeholderPage = () => context.pages().find(page => page.url().includes('/preparation/placeholder.html?'));
+  await expect.poll(() => Boolean(placeholderPage())).toBe(true);
+  const placeholder = placeholderPage();
+  const status = () => popup.evaluate(async () =>
+    (await chrome.runtime.sendMessage({ type: 'getAutoPreparation' })).autoPreparation.status);
+  await worker.evaluate(id => chrome.tabs.remove(id), original.id);
+  // Closing the active video can stop the run or let it finish with a skip.
+  await expect.poll(status).toMatch(/^(complete|stopped)$/);
+
+  const next = await context.newPage();
+  await next.goto('https://www.youtube.com/watch?v=next-run');
+  await popup.bringToFront();
+  await popup.reload();
+  await popup.getByRole('button', { name: 'Auto-prepare tabs', exact: true }).click();
+  await expect.poll(() => worker.evaluate(async windowId => {
+    const [tab] = await chrome.tabs.query({ url: 'https://www.youtube.com/watch?v=next-run' });
+    return tab.active && tab.windowId !== windowId;
+  }, original.windowId)).toBe(true);
+  await placeholder.bringToFront();
+  await placeholder.getByRole('button', { name: 'Stop and return video' }).click();
+  await expect(placeholder).toHaveURL(original.url);
+  expect(await status()).toBe('running');
+});

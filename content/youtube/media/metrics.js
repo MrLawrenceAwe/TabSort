@@ -21,7 +21,6 @@ function getVideoCurrentTimeSeconds(video, player) {
 function collectVideoMetrics({
   environment,
   collectPageDetails,
-  isCurrentPlaybackReady,
   tryMarkPlaybackReady,
 }) {
   const video = getPrimaryVideoElement(environment);
@@ -29,12 +28,11 @@ function collectVideoMetrics({
   const details = collectPageDetails();
   const owner = video?.closest?.('.html5-video-player') ?? player;
   const isAdShowing = owner?.classList?.contains('ad-showing') === true;
-  if (!isAdShowing) tryMarkPlaybackReady?.({ notify: false });
   return {
     title: details.title || null,
     url: details.url,
     isAdShowing,
-    playbackMetricsReady: !isAdShowing && isCurrentPlaybackReady(),
+    playbackMetricsReady: !isAdShowing && tryMarkPlaybackReady(video, { notify: false }),
     metadataDurationSeconds: isFiniteNumber(details.durationSeconds) ? details.durationSeconds : null,
     isLive: Boolean(details.isLive),
     mediaDurationSeconds: isAdShowing ? null : getVideoDurationSeconds(video, player),

@@ -24,9 +24,11 @@ export function createPlaybackReadinessTracker({
     videoMountCheckToken: 0,
   };
 
-  function isCurrentPlaybackReady() {
+  function isCurrentPlaybackReady(video = getPrimaryVideoElement(environment)) {
     const videoId = getYouTubeVideoId(getCurrentPageUrl());
-    return Boolean(videoId) && videoId === state.playbackReadyVideoId;
+    return Boolean(videoId) && videoId === state.playbackReadyVideoId &&
+      video === state.lastReadyVideo && video?.readyState >= config.mediaReadyStateThreshold &&
+      isFiniteNumber(getMediaDurationSeconds(video));
   }
 
   function getVideoFingerprint(video) {
@@ -98,9 +100,8 @@ export function createPlaybackReadinessTracker({
     return true;
   }
 
-  function tryMarkPlaybackReady({ notify = true } = {}) {
-    if (isCurrentPlaybackReady()) return true;
-    const video = getPrimaryVideoElement(environment);
+  function tryMarkPlaybackReady(video, { notify = true } = {}) {
+    if (isCurrentPlaybackReady(video)) return true;
     if (!canMarkPlaybackReady(video)) return false;
     return markPlaybackReady(video, { notify });
   }
@@ -119,17 +120,17 @@ export function createPlaybackReadinessTracker({
     schedule(() => {
       if (scheduledToken !== state.videoMountCheckToken) return;
       state.videoMountCheckScheduled = false;
-      attachPlaybackReadyListener();
-      if (isCurrentPlaybackReady() && state.videoMountObserver) {
+      const video = getPrimaryVideoElement(environment);
+      attachPlaybackReadyListener(video);
+      if (isCurrentPlaybackReady(video) && state.videoMountObserver) {
         disposeVideoMountObserver();
       }
     });
   }
 
-  function attachPlaybackReadyListener() {
-    const video = getPrimaryVideoElement(environment);
+  function attachPlaybackReadyListener(video) {
     if (!video) return false;
-    if (isCurrentPlaybackReady()) return true;
+    if (isCurrentPlaybackReady(video)) return true;
     if (canMarkPlaybackReady(video)) return markPlaybackReady(video);
     if (state.playbackReadyListenerVideo === video) return true;
 
@@ -165,8 +166,9 @@ export function createPlaybackReadinessTracker({
   }
 
   function watchForVideoMount() {
-    attachPlaybackReadyListener();
-    if (isCurrentPlaybackReady()) {
+    const video = getPrimaryVideoElement(environment);
+    attachPlaybackReadyListener(video);
+    if (isCurrentPlaybackReady(video)) {
       disposeVideoMountObserver();
       return;
     }

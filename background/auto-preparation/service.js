@@ -259,7 +259,8 @@ export async function stopAndReturnPreparationVideo(placeholderTab) {
   // Keep the transfer reference: Chrome can replace its video ID while Stop
   // returns the tab. The placeholder URL still contains the original ID.
   const transfer = workspace.transfer?.placeholderId === placeholderTab.id ? workspace.transfer : null;
-  await stopAutoPreparation();
+  // Recovery links can outlive their run. Only stop the transfer we own.
+  if (transfer) await stopAutoPreparation();
   // Stop removes the placeholder. Finish selecting the video in the worker,
   // whose lifetime does not depend on that page remaining open.
   let tab;

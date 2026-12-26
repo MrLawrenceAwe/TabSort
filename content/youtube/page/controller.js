@@ -188,9 +188,7 @@ export function createYouTubePageController({
       handleCollectVideoMetricsMessage(message, sendResponse, {
         environment,
         collectPageDetails,
-        isCurrentPlaybackReady: playbackReadiness.isCurrentPlaybackReady,
-        tryMarkPlaybackReady:
-          playbackReadiness.tryMarkPlaybackReady,
+        tryMarkPlaybackReady: playbackReadiness.tryMarkPlaybackReady,
       });
     addRuntimeMessageListener(messageListener);
 

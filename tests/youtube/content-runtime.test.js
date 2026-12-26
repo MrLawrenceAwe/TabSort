@@ -539,3 +539,30 @@ test('a preroll without page duration cannot supply the video duration or positi
     resetGlobals();
   }
 });
+
+test('a replacement player must establish readiness even on the same video URL', () => {
+  const runtime = createYouTubePageController();
+  try {
+    const { replaceVideos, video } = installRuntimeTestDom();
+    video.currentTime = 96;
+    runtime.bootstrap();
+    const read = () => {
+      let metrics;
+      installRuntimeTestDom.onMessageListener(
+        { type: RUNTIME_MESSAGE_TYPES.COLLECT_VIDEO_METRICS }, {}, payload => { metrics = payload; },
+      );
+      return metrics;
+    };
+    assert.equal(read().playbackMetricsReady, true);
+    const replacement = createFakeVideo();
+    replaceVideos([replacement]);
+    assert.equal(read().playbackMetricsReady, false);
+    Object.assign(replacement, { readyState: 3, duration: 120, currentTime: 96 });
+    assert.equal(read().playbackMetricsReady, true);
+    replacement.readyState = 0;
+    assert.equal(read().playbackMetricsReady, false);
+  } finally {
+    runtime.reset();
+    resetGlobals();
+  }
+});
