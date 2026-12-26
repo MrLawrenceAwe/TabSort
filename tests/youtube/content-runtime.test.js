@@ -506,3 +506,36 @@ test('same-video URL parameter changes keep media readiness', () => {
     assert.equal(metrics.playbackMetricsReady, true);
   } finally { runtime.reset(); resetGlobals(); }
 });
+
+test('a preroll without page duration cannot supply the video duration or position', () => {
+  const runtime = createYouTubePageController();
+  try {
+    const { player, video, updatePage } = installRuntimeTestDom();
+    updatePage({ href: location.href, title: 'Video One', duration: null });
+    let ad = true;
+    player.classList = { contains: name => ad && name === 'ad-showing' };
+    video.duration = 1;
+    runtime.bootstrap();
+    const read = () => {
+      let metrics;
+      installRuntimeTestDom.onMessageListener(
+        { type: RUNTIME_MESSAGE_TYPES.COLLECT_VIDEO_METRICS }, {}, payload => { metrics = payload; },
+      );
+      return metrics;
+    };
+    const preroll = read();
+    assert.equal(preroll.playbackMetricsReady, false);
+    assert.equal(preroll.mediaDurationSeconds, null);
+    assert.equal(preroll.positionSeconds, null);
+    ad = false;
+    video.duration = 10;
+    video.currentTime = 2;
+    const content = read();
+    assert.equal(content.playbackMetricsReady, true);
+    assert.equal(content.mediaDurationSeconds, 10);
+    assert.equal(content.positionSeconds, 2);
+  } finally {
+    runtime.reset();
+    resetGlobals();
+  }
+});

@@ -19,6 +19,7 @@ function createTrackedWindowStoreState() {
   return {
     tabRecordsById: {},
     orderedWindowTabs: [],
+    groupOtherTabsBySite: false,
     targetVideoTabOrder: [],
     trackedTabOrder: [],
     isYouTubeLayoutOrganised: false,
@@ -68,7 +69,12 @@ export function getOrderedWindowTabs() {
   return trackedWindowState.orderedWindowTabs.map((tab) => ({ ...tab }));
 }
 
-export function replaceOrderedWindowTabs(tabs = []) {
+export function getGroupOtherTabsBySite() {
+  return trackedWindowState.groupOtherTabsBySite;
+}
+
+export function replaceOrderedWindowTabs(tabs = [], { groupOtherTabsBySite = false } = {}) {
+  trackedWindowState.groupOtherTabsBySite = Boolean(groupOtherTabsBySite);
   trackedWindowState.orderedWindowTabs = tabs
     .filter((tab) => tab && typeof tab.id === 'number')
     .map((tab) => ({

@@ -212,3 +212,44 @@ test('organising refreshes playback before deciding the order', { concurrency: f
   assert.equal((await handleOrganiseTabs({ windowId: 1 })).ok, true);
   assert.deepEqual(moves, [[2, 1]]);
 });
+
+test('returning to a window reads already loaded background videos again', async () => {
+  resetTrackedWindowStore({ windowId: 1 });
+  const tabs = [createChromeTabFixture(1), createChromeTabFixture(2)];
+  stubChromeTabQuery(tabs);
+  chrome.tabs.get = async id => tabs[id - 1];
+  chrome.tabs.sendMessage = async id => ({
+    url: tabs[id - 1].url, playbackMetricsReady: true, mediaDurationSeconds: 120, positionSeconds: 10,
+  });
+  replaceAllTabRecords(Object.fromEntries(tabs.map(tab => [tab.id, createTabRecordFixture(tab.id, {
+    videoDetails: { remainingSeconds: 110 }, remainingSecondsStale: false,
+  })])));
+  assert.equal((await getWindowSnapshot({ windowId: 1 })).sortSummary.readyCount, 2);
+  stubChromeTabQuery([createChromeTabFixture(3, { windowId: 2, url: 'https://example.org/' })]);
+  await getWindowSnapshot({ windowId: 2 });
+  stubChromeTabQuery(tabs);
+  assert.equal((await getWindowSnapshot({ windowId: 1 })).sortSummary.readyCount, 2);
+});
+
+test('snapshot uses saved site grouping when deciding whether organising would move tabs', async t => {
+  resetTrackedWindowStore({ windowId: 1 });
+  const tabs = [createChromeTabFixture(1), createChromeTabFixture(2)];
+  stubChromeTabQuery([...tabs, ...['a', 'b', 'a'].map((host, index) =>
+    createChromeTabFixture(index + 3, { url: `https://${host}.example/` }))]);
+  replaceAllTabRecords(Object.fromEntries(tabs.map(tab => [tab.id, createTabRecordFixture(tab.id, {
+    videoDetails: { remainingSeconds: 110 }, remainingSecondsStale: false,
+  })])));
+  chrome.tabs.get = async id => tabs[id - 1];
+  chrome.tabs.sendMessage = async id => ({
+    url: tabs[id - 1].url, playbackMetricsReady: true, mediaDurationSeconds: 120, positionSeconds: 10,
+  });
+  const storage = chrome.storage;
+  t.after(() => { chrome.storage = storage; });
+  for (const enabled of [true, false]) {
+    chrome.storage = { local: { get: async () => ({ groupOtherTabsBySite: enabled }) } };
+    const snapshot = await getWindowSnapshot({ windowId: 1 });
+    assert.equal(snapshot.sortSummary.readyCount, 2);
+    assert.equal(snapshot.sortSummary.tabOrderMatchesPlan, !enabled);
+    assert.equal(snapshot.isYouTubeLayoutOrganised, !enabled);
+  }
+});

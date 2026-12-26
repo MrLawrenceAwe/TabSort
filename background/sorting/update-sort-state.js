@@ -1,6 +1,7 @@
 import { broadcastSnapshotUpdate } from '../tab-snapshot.js';
 import { deriveSortState } from './derive-state.js';
 import {
+  getGroupOtherTabsBySite,
   getOrderedWindowTabs,
   listTabRecords,
   setSortState,
@@ -9,6 +10,7 @@ import {
 export function updateSortStateAndBroadcast() {
   const records = listTabRecords();
   const derivedState = deriveSortState(records, {
+    groupOtherTabsBySite: getGroupOtherTabsBySite(),
     orderedWindowTabs: getOrderedWindowTabs(),
   });
   setSortState(derivedState);

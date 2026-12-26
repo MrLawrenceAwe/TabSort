@@ -1,4 +1,5 @@
 import { projectPreparationPlaceholder } from '../auto-preparation/placeholder.js';
+import { loadPreferences } from '../../shared/preferences.js';
 import { isValidWindowId } from '../../shared/guards.js';
 import { getTabLoadState, listWindowTabs } from './chrome-tabs.js';
 import { updateSortStateAndBroadcast } from '../sorting/update-sort-state.js';
@@ -33,8 +34,9 @@ function resolveQueriedWindowId(resolvedWindowId, tabs) {
 export async function reconcileWindowTabRecords(windowId, options = {}) {
   const syncToken = nextSyncToken();
   const resolvedWindowId = resolveWindowIdForQuery(windowId, options);
-  const tabs = await listWindowTabs(resolvedWindowId);
-  const autoPreparedTabs = await readAutoPreparedTabs();
+  const [tabs, autoPreparedTabs, preferences] = await Promise.all([
+    listWindowTabs(resolvedWindowId), readAutoPreparedTabs(), loadPreferences(),
+  ]);
   if (!isSyncTokenCurrent(syncToken)) {
     return { ok: false, applied: false, reason: 'superseded', windowId: resolvedWindowId };
   }
@@ -84,7 +86,7 @@ export async function reconcileWindowTabRecords(windowId, options = {}) {
   if (!isSyncTokenCurrent(syncToken)) {
     return { ok: false, applied: false, reason: 'superseded', windowId: resolvedWindowId };
   }
-  replaceOrderedWindowTabs(projectedTabs);
+  replaceOrderedWindowTabs(projectedTabs, preferences);
   replaceAllTabRecords(nextTabRecords);
   updateSortStateAndBroadcast();
   return {

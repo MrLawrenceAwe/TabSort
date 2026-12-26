@@ -8,8 +8,8 @@ import {
 
 export function shouldPollRecord(record, { now = Date.now } = {}) {
   if (!record) return false;
-  // Live status can change without a navigation or title change.
-  if (record.isLive) return record.loadState === TAB_LOAD_STATES.LOADED;
+  // Initial reads, ad completion and live status changes may have no navigation event.
+  if (record.isLive || record.needsPlaybackRead) return record.loadState === TAB_LOAD_STATES.LOADED;
 
   // Awake readings change as playback advances or seeks,
   // even in a background tab. Sleeping preparation snapshots remain cached.

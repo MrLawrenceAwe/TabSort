@@ -25,6 +25,9 @@ export function reconcileTabRecord(
     loadState: nextLoadState,
     contentScriptReady:
       isLoaded && !videoChanged ? Boolean(previousRecord.contentScriptReady) : false,
+    // A window switch rebuilds records without a Chrome load event. Keep the
+    // initial read pending across reconciliations until a snapshot requests it.
+    needsPlaybackRead: isLoaded && (!previousRecord.loadState || previousRecord.needsPlaybackRead),
     playbackMetricsReady:
       isLoaded && !videoChanged ? Boolean(previousRecord.playbackMetricsReady) : false,
     isLive: videoChanged ? false : Boolean(previousRecord.isLive),
@@ -39,7 +42,7 @@ export function reconcileTabRecord(
       !videoChanged && Boolean(previousRecord.hasAutoPreparedTime),
     remainingSecondsStale:
       (!isLoaded && !keepsAutoPreparedTime) ||
-      Boolean(previousRecord.remainingSecondsStale) ||
+      previousRecord.remainingSecondsStale !== false ||
       (loadStateChanged && !keepsAutoPreparedTime) ||
       videoChanged,
   });

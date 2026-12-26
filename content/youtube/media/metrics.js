@@ -27,15 +27,18 @@ function collectVideoMetrics({
   const video = getPrimaryVideoElement(environment);
   const player = getYouTubePlayer(environment);
   const details = collectPageDetails();
-  tryMarkPlaybackReady?.({ notify: false });
+  const owner = video?.closest?.('.html5-video-player') ?? player;
+  const isAdShowing = owner?.classList?.contains('ad-showing') === true;
+  if (!isAdShowing) tryMarkPlaybackReady?.({ notify: false });
   return {
     title: details.title || null,
     url: details.url,
-    playbackMetricsReady: isCurrentPlaybackReady(),
+    isAdShowing,
+    playbackMetricsReady: !isAdShowing && isCurrentPlaybackReady(),
     metadataDurationSeconds: isFiniteNumber(details.durationSeconds) ? details.durationSeconds : null,
     isLive: Boolean(details.isLive),
-    mediaDurationSeconds: getVideoDurationSeconds(video, player),
-    positionSeconds: getVideoCurrentTimeSeconds(video, player),
+    mediaDurationSeconds: isAdShowing ? null : getVideoDurationSeconds(video, player),
+    positionSeconds: isAdShowing ? null : getVideoCurrentTimeSeconds(video, player),
   };
 }
 

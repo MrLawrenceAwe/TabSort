@@ -16,7 +16,7 @@ function tabIdsByPosition(records) {
     .map((record) => record.id);
 }
 
-export function deriveSortState(records, { orderedWindowTabs = [] } = {}) {
+export function deriveSortState(records, { orderedWindowTabs = [], groupOtherTabsBySite = false } = {}) {
   const trackedTabOrder = tabIdsByPosition(records);
   const sortableRecords = records.filter((record) => !record.pinned && !record.isLive);
   const sortableTabIds = tabIdsByPosition(sortableRecords);
@@ -37,7 +37,7 @@ export function deriveSortState(records, { orderedWindowTabs = [] } = {}) {
     : [];
   const unpinnedTabIds = unpinnedTabs.map((tab) => tab.id);
   const expectedTabOrder = hasTabStripState
-    ? buildTabOrder(unpinnedTabs, targetVideoTabOrder)
+    ? buildTabOrder(unpinnedTabs, targetVideoTabOrder, { groupOtherTabsBySite })
     : [];
 
   // Compare against the complete unpinned strip when available. Without it,

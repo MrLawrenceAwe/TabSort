@@ -19,6 +19,7 @@ export function createTabRecord(tabId, windowId, defaults = {}) {
     pinned: Boolean(defaults.pinned),
     loadState: defaults.loadState ?? null,
     contentScriptReady: Boolean(defaults.contentScriptReady),
+    needsPlaybackRead: Boolean(defaults.needsPlaybackRead),
     playbackMetricsReady: Boolean(defaults.playbackMetricsReady),
     isLive: Boolean(defaults.isLive),
     isActive: Boolean(defaults.isActive),

@@ -70,6 +70,7 @@ export function derivePlaybackUpdate({
     metricsPayload.isLive === true ? true : metricsPayload.isLive === false ? false : record.isLive;
 
   const update = {
+    isAdShowing: metricsPayload.isAdShowing === true,
     nextUrl: payloadUrl || currentTabUrl || null,
     nextTitle: typeof metricsPayload.title === 'string' ? metricsPayload.title : null,
     playbackMetricsReady:

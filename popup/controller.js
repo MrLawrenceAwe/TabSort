@@ -83,8 +83,12 @@ async function initializePopupPreferences() {
     toggle.checked = Boolean(options[key]);
     toggle.addEventListener('change', async () => {
       toggle.disabled = true;
-      try { await savePreferences({ [key]: toggle.checked }); }
-      catch (error) {
+      try {
+        await savePreferences({ [key]: toggle.checked });
+        if (key === 'groupOtherTabsBySite') {
+          await runWithPopupErrorLogging(loadInitialSnapshot, 'Failed to refresh tab order');
+        }
+      } catch (error) {
         toggle.checked = Boolean((await loadPreferences())[key]);
         setErrorMessage('Could not save the setting. Try again.');
         runtimeClient.logPopupError('Saving preference failed', error);
