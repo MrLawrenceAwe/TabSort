@@ -1,5 +1,11 @@
 export function getPrimaryVideoElement(environment = globalThis) {
   const runtimeDocument = environment.document ?? globalThis.document;
+  const location = environment.location ?? globalThis.location;
+  if (location?.pathname?.startsWith('/shorts/')) {
+    // Preloaded reels and the active reel can all be outside the viewport.
+    const active = runtimeDocument?.querySelector?.('ytd-reel-video-renderer[is-active] video');
+    if (active) return active;
+  }
   const runtimeWindow = environment.window ?? globalThis.window;
   const VideoElement = environment.HTMLVideoElement ?? globalThis.HTMLVideoElement;
   const videos = Array.from(runtimeDocument?.querySelectorAll?.('video') || []);

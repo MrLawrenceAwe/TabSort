@@ -253,3 +253,30 @@ test('snapshot uses saved site grouping when deciding whether organising would m
     assert.equal(snapshot.isYouTubeLayoutOrganised, !enabled);
   }
 });
+
+test('slow unready tabs cannot block refreshing ready tabs before organising', async () => {
+  resetTrackedWindowStore({ windowId: 1 });
+  const tabs = Array.from({ length: 6 }, (_, i) => createChromeTabFixture(i + 1));
+  replaceAllTabRecords(Object.fromEntries(tabs.map(({ id }) => [id, createTabRecordFixture(id,
+    id <= 4 ? { needsPlaybackRead: true, remainingSecondsStale: true }
+      : { remainingSecondsStale: false, videoDetails: { remainingSeconds: id, durationSeconds: 120 } },
+  )])));
+  stubChromeTabQuery(tabs);
+  chrome.tabs.get = async id => tabs[id - 1];
+  const { promise, resolve } = Promise.withResolvers();
+  chrome.tabs.sendMessage = async id => {
+    if (id <= 4) await promise;
+    return { url: tabs[id - 1].url, isLive: false, playbackMetricsReady: id > 4,
+      mediaDurationSeconds: 120, positionSeconds: id };
+  };
+  const moves = [];
+  chrome.tabs.move = async ids => moves.push(ids);
+  try {
+    const result = await handleOrganiseTabs({ windowId: 1 });
+    assert.equal(result.ok, true);
+    assert.deepEqual(moves, [[6, 5, 1, 2, 3, 4]]);
+  } finally {
+    resolve();
+    await new Promise(done => setImmediate(done));
+  }
+});

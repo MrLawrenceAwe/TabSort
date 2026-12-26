@@ -1,3 +1,4 @@
+import { silentWav } from './fixtures/media.js';
 import { expect, test } from './fixtures/extension.js';
 
 test('foreground recovery focuses the preparation window and returns to the previous window', async ({ context, extensionId }) => {
@@ -27,12 +28,7 @@ test('foreground recovery focuses the preparation window and returns to the prev
 test('prepares media while browsing continues and restores the tabs', async ({ context, worker, extensionId }) => {
   test.setTimeout(60_000);
   // A real one-second silent WAV decoded by Chromium's HTMLVideoElement.
-  const wav = Buffer.alloc(44 + 16000);
-  wav.write('RIFF'); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8);
-  wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
-  wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28);
-  wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34);
-  wav.write('data', 36); wav.writeUInt32LE(16000, 40);
+  const wav = silentWav(1);
   // A pending image keeps Chrome's tab.status at loading after the player mounts.
   await context.route('https://pending.tabsort.test/**', () => {});
   await context.route('https://www.youtube.com/**', route => {

@@ -319,6 +319,15 @@ test('matching player metadata resolves a loaded video with an inaccurate SEO du
       (metrics) => { response = metrics; },
     );
     assert.equal(response.playbackMetricsReady, false);
+    assert.equal(response.metadataDurationSeconds, null);
+    // Updated markup explicitly identifying the new video can supply its duration.
+    const query = document.querySelector;
+    document.querySelector = selector => selector === 'meta[itemprop="videoId"]'
+      ? { content: 'next' } : query(selector);
+    installRuntimeTestDom.onMessageListener(
+      { type: RUNTIME_MESSAGE_TYPES.COLLECT_VIDEO_METRICS }, {},
+      (metrics) => { response = metrics; },
+    );
     assert.equal(response.metadataDurationSeconds, 600);
   } finally {
     runtime.reset();

@@ -7,6 +7,7 @@ import { reloadChromeTab, updateTab } from '../tabs/chrome-tabs.js';
 import { collectPlaybackMetricsBatch } from '../playback/collect.js';
 import {
   getMutableTabRecord,
+  getSortState,
   getTrackedWindowId,
   isSyncTokenCurrent,
   listTabIds,
@@ -141,7 +142,10 @@ export async function handleOrganiseTabs(message) {
   // Keep the deadline for unresponsive tabs, but never commit an order based
   // on an old position while a previously ready video's read is outstanding.
   const pending = new Set();
-  const finished = await waitForPlaybackRefresh(collectPlaybackMetricsBatch(listTabIds(), {
+  // The plan puts ready videos first so slow waiting tabs cannot occupy
+  // every read slot before the sorting deadline.
+  const { targetVideoTabOrder } = getSortState();
+  const finished = await waitForPlaybackRefresh(collectPlaybackMetricsBatch(targetVideoTabOrder, {
     shouldRefresh(record) {
       if (record.pinned || record.isLive || !shouldRefreshRecordMetrics(record)) return false;
       pending.add(record.id);

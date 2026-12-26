@@ -38,11 +38,14 @@ export function collectPageDetails({ inferIsLiveNow, logContentError, environmen
 
   // The player response describes the delivered media. The SEO duration can
   // differ by several seconds even when both belong to the same video.
-  const durationSeconds = toPositiveFiniteNumber(playerResponse?.videoDetails?.lengthSeconds) ?? toPositiveFiniteNumber(
-    parseIsoDurationSeconds(
-      runtimeDocument?.querySelector?.('meta[itemprop="duration"]')?.getAttribute('content'),
-    ),
-  );
+  // During SPA navigation the entire original head can remain in place.
+  // Only use its duration when it can still describe the current video.
+  const metadataVideoId = runtimeDocument?.querySelector?.('meta[itemprop="videoId"]')?.content ||
+    initialPlayerResponse?.videoDetails?.videoId;
+  const durationSeconds = toPositiveFiniteNumber(playerResponse?.videoDetails?.lengthSeconds) ??
+    (metadataVideoId && metadataVideoId !== currentVideoId ? null : toPositiveFiniteNumber(
+      parseIsoDurationSeconds(runtimeDocument?.querySelector?.('meta[itemprop="duration"]')?.getAttribute('content')),
+    ));
 
   const isLiveBroadcastMeta = runtimeDocument
     ?.querySelector?.('meta[itemprop="isLiveBroadcast"]')
