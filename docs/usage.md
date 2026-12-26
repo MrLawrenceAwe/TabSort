@@ -13,7 +13,8 @@ selected tab. Ready, pinned, live, and currently selected tabs are skipped. TabS
 allows up to one minute per attempt and automatically reloads timed-out videos
 for two more attempts before skipping them. Retry progress shows the current
 attempt. Successfully prepared videos keep their remaining times while sleeping.
-TabSort briefly starts each video's player muted, pauses it shortly after playback
+TabSort mutes the tab before moving or waking it and releases its own mute when
+the video returns. It briefly starts the player muted, pauses it shortly after playback
 or usable metadata becomes available, and restores its original mute setting. It
 then checks the saved viewing position before keeping the remaining time. Videos blocked by sign-in, errors,
 or other required interaction may still be skipped after all attempts.
@@ -44,7 +45,9 @@ have selected or navigated the tab. If Chrome confirms it is sleeping, a
 successfully prepared tab shows **Auto-prepared · sleeping** beside its recorded
 time. If Chrome cannot put it back to sleep, it stays awake. Awake readings and live
 status refresh while the popup is open, periodically in the background, and before
-organising. Sleeping prepared readings stay cached.
+organising. A timed-out read retries on the next refresh. If a previously ready
+video is still being checked when you organise, TabSort leaves the tabs in place
+and asks you to retry. Sleeping prepared readings stay cached.
 
 The organise button and site-grouping option appear when at least two eligible
 videos have known times and organising would move tabs. **Ready tabs already in

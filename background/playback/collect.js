@@ -68,6 +68,8 @@ export async function collectPlaybackMetrics(
     if (!result || result.ok !== true) {
       if (hasYouTubeVideoChanged(requestedUrl, tab.url)) return false;
       applyVideoMetricsUnavailable(record);
+      // A stalled renderer can recover without any navigation or media event.
+      if (result?.reason === 'timedOut') record.needsPlaybackRead = true;
       if (recompute) updateSortStateAndBroadcast();
       return true;
     }
@@ -96,7 +98,7 @@ export async function collectPlaybackMetrics(
 
 export async function collectPlaybackMetricsBatch(
   tabIds,
-  { concurrency = DEFAULT_BATCH_CONCURRENCY, shouldRefresh = () => true } = {},
+  { concurrency = DEFAULT_BATCH_CONCURRENCY, shouldRefresh = () => true, onApplied } = {},
 ) {
   const pendingIds = Array.from(new Set(tabIds)).filter((tabId) => {
     if (typeof tabId !== 'number') return false;
@@ -114,6 +116,7 @@ export async function collectPlaybackMetricsBatch(
       const tabId = pendingIds[nextIndex];
       nextIndex += 1;
       const didChange = await collectPlaybackMetrics(tabId, { recompute: false });
+      if (didChange) onApplied?.(tabId);
       changed = changed || didChange;
     }
   }

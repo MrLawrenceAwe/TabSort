@@ -21,6 +21,8 @@ async function startWaitingVideo({ context, worker, extensionId }) {
     const tab = await chrome.tabs.get(original.id);
     return tab.active && tab.windowId !== original.windowId;
   }, original)).toBe(true);
+  const preparing = await worker.evaluate(id => chrome.tabs.get(id), original.id);
+  expect(preparing.mutedInfo).toMatchObject({ muted: true, reason: 'extension', extensionId });
   return { popup, original };
 }
 
@@ -31,6 +33,7 @@ test('pinning a grouped preparation video preserves the pin when the video retur
     (await chrome.runtime.sendMessage({ type: 'getAutoPreparation' })).autoPreparation.status,
   )).toBe('complete');
   const returned = await worker.evaluate(id => chrome.tabs.get(id), original.id);
+  expect(returned.mutedInfo.muted).toBe(original.mutedInfo.muted);
   expect(returned).toMatchObject({ windowId: original.windowId, pinned: true, groupId: -1, index: 0, active: false });
   expect(await popup.evaluate(async () => ({
     journal: (await chrome.storage.local.get('autoPreparationWorkspace')).autoPreparationWorkspace ?? null,

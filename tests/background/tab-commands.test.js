@@ -252,3 +252,32 @@ test('organising skips live and pinned reads and bounds the wait for stalled vid
   assert.equal(result.orderChanged, true);
   assert.deepEqual(moves[0].slice(0, 2), [5, 4]);
 });
+
+test('organising never moves a previously ready tab using an outstanding reading', async t => {
+  resetTrackedWindowStore({ windowId: 1 });
+  const tabs = [1, 2, 3].map(id => createChromeTabFixture(id));
+  replaceAllTabRecords(Object.fromEntries(tabs.map(tab => [tab.id, createTabRecordFixture(tab.id, {
+    remainingSecondsStale: false, videoDetails: { remainingSeconds: 10 - tab.id, durationSeconds: 10 },
+  })])));
+  const original = chrome.tabs;
+  const moves = [];
+  const slow = Promise.withResolvers();
+  t.after(() => { chrome.tabs = original; });
+  chrome.tabs = {
+    query: async () => tabs,
+    get: async id => tabs[id - 1],
+    move: async ids => moves.push(ids),
+    sendMessage: async id => {
+      if (id === 1) await slow.promise;
+      return { url: tabs[id - 1].url, playbackMetricsReady: true,
+        mediaDurationSeconds: 10, positionSeconds: id === 1 ? 9 : id };
+    },
+  };
+  const result = await handleOrganiseTabs({ windowId: 1 });
+  slow.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(moves, []);
+  assert.equal(result.skippedReason, 'playbackPending');
+  assert.equal((await handleOrganiseTabs({ windowId: 1 })).orderChanged, true);
+  assert.deepEqual(moves, [[1, 3, 2]]);
+});

@@ -196,6 +196,10 @@ async function requestOrganise() {
   await runPopupAction('isOrganising',
     'Could not organise the tabs. Try again.', 'Organising tabs failed', async () => {
       const response = await runtimeClient.requestRuntimeMessage(RUNTIME_MESSAGE_TYPES.ORGANISE_TABS);
+      if (response?.skippedReason === 'playbackPending') {
+        setNoticeMessage('Still checking video times. Tabs were not moved. Try again shortly.');
+        return;
+      }
       if (response?.ok !== true) {
         setErrorMessage('Could not organise the tabs. Try again.');
         return;

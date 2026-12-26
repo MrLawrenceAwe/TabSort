@@ -12,6 +12,7 @@ import {
   listTabIds,
 } from '../windows/tracked-window-store.js';
 import { reconcileWindowTabRecords } from '../tabs/reconcile-window.js';
+import { hasReadyRemainingTime } from '../../shared/tabs/sort-readiness.js';
 import { shouldRefreshRecordMetrics } from '../../shared/tabs/refresh-policy.js';
 import { getPreparationWindowId } from '../auto-preparation/state.js';
 import { logDebug } from '../../shared/log.js';
@@ -137,11 +138,24 @@ export async function handleOrganiseTabs(message) {
     };
   }
 
+  // Keep the deadline for unresponsive tabs, but never commit an order based
+  // on an old position while a previously ready video's read is outstanding.
+  const pending = new Set();
   const finished = await waitForPlaybackRefresh(collectPlaybackMetricsBatch(listTabIds(), {
-    shouldRefresh: record => !record.pinned && !record.isLive && shouldRefreshRecordMetrics(record),
+    shouldRefresh(record) {
+      if (record.pinned || record.isLive || !shouldRefreshRecordMetrics(record)) return false;
+      pending.add(record.id);
+      return true;
+    },
+    onApplied: id => pending.delete(id),
   }));
   // A partial batch has applied its fast readings but has not derived the order yet.
   if (!finished && isSyncTokenCurrent(reconciliation.syncToken)) updateSortStateAndBroadcast();
+
+  if (isSyncTokenCurrent(reconciliation.syncToken) &&
+      [...pending].some(id => hasReadyRemainingTime(getMutableTabRecord(id)))) {
+    return { ok: false, skippedReason: 'playbackPending' };
+  }
 
   const resolvedTargetWindowId = reconciliation.windowId;
   const organisationResult = await organiseTabs(resolvedTargetWindowId, {

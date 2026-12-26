@@ -11,7 +11,7 @@ function harness() {
   ]);
   const calls = [];
   globalThis.chrome = {
-    runtime: { getURL: path => `chrome-extension://test/${path}` },
+    runtime: { id: 'test', getURL: path => `chrome-extension://test/${path}` },
     storage: { local: {
       get: async key => ({ [key]: structuredClone(saved[key]) }),
       set: async values => Object.assign(saved, structuredClone(values)),
@@ -44,7 +44,14 @@ function harness() {
         if (tab.index === -1) tab.index = Math.max(...[...tabs.values()].map(item => item.index)) + 1;
       },
       ungroup: async id => { calls.push(['ungroup', id]); tabs.get(id).groupId = -1; },
-      update: async (id, options) => { calls.push(['update', id, options]); Object.assign(tabs.get(id), options); },
+      update: async (id, options) => {
+        calls.push(['update', id, options]);
+        const tab = tabs.get(id);
+        if ('muted' in options) tab.mutedInfo = { muted: options.muted, reason: 'extension', extensionId: 'test' };
+        if ('active' in options) tab.active = options.active;
+        if ('pinned' in options) tab.pinned = options.pinned;
+        return { ...tab };
+      },
       reload: async id => { calls.push(['reload', id]); Object.assign(tabs.get(id), { discarded: false, status: 'loading' }); },
       group: async ({ tabIds, groupId }) => { tabs.get(tabIds).groupId = groupId; },
       remove: async id => { tabs.delete(id); },
@@ -218,7 +225,7 @@ test('sleeping grouped tabs are explicitly ungrouped before crossing windows', a
   assert.ok(h.calls.some(call => call[0] === 'ungroup' && call[1] === 2));
   assert.equal(h.tabs.get(2).discarded, false);
   const wakeIndex = h.calls.findIndex(call => call[0] === 'reload' && call[1] === 2);
-  const activateIndex = h.calls.findIndex(call => call[0] === 'update' && call[1] === 2);
+  const activateIndex = h.calls.findIndex(call => call[0] === 'update' && call[1] === 2 && call[2].active);
   assert.ok(wakeIndex >= 0 && wakeIndex < activateIndex);
   await h.workspace.returnTab();
   assert.equal(h.tabs.get(2).groupId, 7);
@@ -272,4 +279,31 @@ test('a failed group restoration can be retried after the video has already retu
   await createPreparationWorkspace().recover();
   assert.equal(h.tabs.get(2).groupId, 7);
   assert.equal(h.saved.autoPreparationWorkspace, undefined);
+});
+
+test('mute precedes movement, wake and activation and is restored during recovery', async () => {
+  const h = harness();
+  h.tabs.get(2).discarded = true;
+  await h.workspace.create(1);
+  await h.workspace.moveTabToPreparationWindow(2, 1);
+  const actions = h.calls.filter(call => call[1] === 2);
+  const mute = actions.findIndex(call => call[2]?.muted === true);
+  assert.ok(mute >= 0 && mute < actions.findIndex(call => call[0] === 'move'));
+  assert.equal(h.tabs.get(2).mutedInfo.muted, true);
+  await createPreparationWorkspace().recover();
+  assert.equal(h.tabs.get(2).mutedInfo.muted, false);
+});
+
+test('preparation preserves existing mutes and subsequent user changes', async () => {
+  for (const initiallyMuted of [true, false]) {
+    const h = harness();
+    const tab = h.tabs.get(2);
+    tab.mutedInfo = { muted: initiallyMuted, reason: 'user' };
+    await h.workspace.create(1);
+    await h.workspace.moveTabToPreparationWindow(2, 1);
+    if (initiallyMuted) assert.equal(tab.mutedInfo.reason, 'user');
+    tab.mutedInfo = { muted: true, reason: 'user' };
+    await h.workspace.finishSession();
+    assert.deepEqual(tab.mutedInfo, { muted: true, reason: 'user' });
+  }
 });

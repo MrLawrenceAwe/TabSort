@@ -34,6 +34,16 @@ export function createPreparationWorkspace() {
     return true;
   }
 
+  async function restoreTabSound(transfer) {
+    if (!transfer.mutedForPreparation) return;
+    const tab = await readTab(transfer.tabId);
+    const mute = tab?.mutedInfo;
+    // Leave any later user or other extension mute untouched.
+    if (mute?.muted && mute.reason === 'extension' && mute.extensionId === chrome.runtime.id) {
+      await step('Restoring tab sound', () => chrome.tabs.update(tab.id, { muted: false }));
+    }
+  }
+
   async function returnTab() {
     const transfer = workspace?.transfer;
     if (!transfer) return null;
@@ -51,6 +61,7 @@ export function createPreparationWorkspace() {
         // There is nowhere to return the tab. It is already safe in the
         // preparation window, so do not leave a journal that would prevent
         // every later preparation run from starting.
+        await restoreTabSound(transfer);
         workspace.transfer = null;
         await persist();
         return tab;
@@ -94,6 +105,7 @@ export function createPreparationWorkspace() {
       }
       // Do not activate the returned tab: the user's selection stays untouched.
     }
+    await restoreTabSound(transfer);
     if (isPlaceholder(placeholder)) await chrome.tabs.remove(placeholder.id);
     workspace.transfer = null;
     await persist();
@@ -151,6 +163,13 @@ export function createPreparationWorkspace() {
       // to the user and must stay in their window.
       const current = await getTab(tabId);
       if (current.active || current.pinned || current.windowId !== sourceWindowId) return false;
+      // Page autoplay can precede the first player script. Journal ownership
+      // before muting so worker recovery can also restore the tab's sound.
+      if (!current.mutedInfo?.muted) {
+        workspace.transfer.mutedForPreparation = true;
+        await persist();
+        await step('Muting preparation tab', () => chrome.tabs.update(tabId, { muted: true }));
+      }
       // Leave the source group explicitly rather than relying on a cross-window
       // move to ungroup the video. The placeholder preserves its group and
       // position while ungroup() moves the video out.

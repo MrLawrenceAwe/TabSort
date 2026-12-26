@@ -12,6 +12,7 @@ import {
   collectPlaybackMetrics,
   collectPlaybackMetricsBatch,
 } from '../../background/playback/collect.js';
+import { getWindowSnapshot } from '../../background/messaging/tab-commands.js';
 import { reconcileTabRecord } from '../../background/tabs/reconcile-tab-record.js';
 import { hasYouTubeVideoChanged } from '../../shared/youtube/urls.js';
 import {
@@ -40,6 +41,11 @@ test('a stalled read expires and its late metrics cannot restore stale time', as
   resolveRead(createPlaybackMetricsFixture());
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(getTabRecordsById()[1].videoDetails.remainingSeconds, null);
+  chrome.tabs.query = async () => [createChromeTabFixture(1)];
+  stubChromeTabMetricPayload(createPlaybackMetricsFixture({ positionSeconds: 110 }));
+  const recovered = (await getWindowSnapshot({ windowId: 1 })).tabRecordsById[1];
+  assert.equal(recovered.videoDetails.remainingSeconds, 10);
+  assert.equal(recovered.needsPlaybackRead, false);
 });
 
 test('an expired read cannot start a late missing-receiver injection', async () => {
