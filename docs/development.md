@@ -48,9 +48,9 @@ from `test-results/`.
 - `background/messaging/` routes extension messages and handles tab commands and page events.
 - `background/auto-preparation/` owns queue execution, the preparation workspace,
   placeholder projection, run state, and the session cache. `silent-playback.js`
-  uses separately bounded main-world script calls: `preparePlayback()` initializes
-  muted playback and returns readiness; `readMetrics()` reads paused media and
-  returns metrics or null.
+  uses one bounded main-world call per poll. `readMetrics()` initializes muted
+  playback when needed and returns verified paused media metrics, live status
+  or null. Stop runs separately.
 - `content/youtube/` collects page metadata and playback evidence. `page/entry.js`
   bootstraps the controller; `metadata/` and `media/` own their observers.
 - `popup/` contains the controller, state store, runtime clients, DOM elements, and views.
@@ -124,10 +124,11 @@ YouTube's player API: mute, play, pause 250 ms after playback or usable metadata
 arrives, then restore the original mute state. Failed starts retry after one second
 within the same attempt; media arriving after a failed start can still proceed to
 collection.
-Preparation polls awake tabs even while Chrome reports page loading. A verified
+Preparation polls awake tabs immediately, even while Chrome reports page loading.
+The 500 ms interval includes read latency. Discarded tabs wait between checks. A verified
 media reading can finish before unrelated requests do; its prepared snapshot
 remains usable during that loading state. A new loading event invalidates it.
-Preparation start, metric, and stop scripts use `injectImmediately` so Chrome's
+Preparation sample and stop scripts use `injectImmediately` so Chrome's
 default `document_idle` scheduling cannot hold them behind the page load until
 their two-second deadline cancels them. Missing player elements remain retryable.
 The muted media element is also started when the player leaves it paused.
@@ -179,11 +180,15 @@ three attempts. The settling loop reports named `ready`, `timedOut`, `cancelled`
 or `ineligible` outcomes; only `timedOut` retries. Closed, navigated, pinned, and live videos
 are not reloaded. Each retry checks the tab identity, selection, and workspace
 ownership again. Individual metric reads are capped at two seconds so a stalled
-script call cannot consume the whole attempt. Initialization and collection share
-the attempt's remaining budget; its expiry cancels the current read and prevents
-starting another operation in that refresh. Stop cancels reads and prevents retries.
+script call cannot consume the whole attempt. Each sample uses the attempt's
+remaining budget. Expiry cancels the current read. Stop cancels reads and prevents retries.
 An interrupted attempt clears provisional readings before the tab returns to the
 tracked window so they cannot become sortable.
+
+Progress updates continue throughout preparation. While the popup is closed,
+the worker defers full window broadcasts until completion or Stop. It derives
+the latest sort order on demand for commands and snapshots. An open popup
+receives intermediate snapshots, including when opened during a run.
 
 The workspace checks the expected URL, source window, selection and pin state
 before ungrouping and again immediately before moving a video with

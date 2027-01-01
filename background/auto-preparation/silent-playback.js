@@ -5,19 +5,19 @@ export function controlSilentPlayback(videoId, token, operation) {
   if (operation === 'stop') {
     store.cancelled.add(token);
     if (store.current?.token === token) store.current.finish(false);
-    return false;
+    return null;
   }
-  if (store.cancelled.has(token)) return false;
+  if (store.cancelled.has(token)) return null;
   const url = new URL(location.href);
   const currentId = url.pathname.startsWith('/shorts/')
     ? url.pathname.split('/')[2] : url.searchParams.get('v');
-  if (currentId !== videoId) return false;
+  if (currentId !== videoId) return null;
   const isShort = url.pathname.startsWith('/shorts/');
   const video = isShort
     ? document.querySelector('ytd-reel-video-renderer[is-active] video') ||
       document.querySelector('#shorts-player video')
     : document.querySelector('#movie_player video') || document.querySelector('video');
-  if (!video) return false;
+  if (!video) return null;
   const player = video.closest?.('.html5-video-player') ||
     document.querySelector(isShort ? '#shorts-player' : '#movie_player');
   const isAdvert = () => player?.classList?.contains('ad-showing') === true;
@@ -25,9 +25,9 @@ export function controlSilentPlayback(videoId, token, operation) {
   // Live players can have infinite duration. Let the worker read that status
   // immediately, even when playback has not started.
   if (data?.isLive === true && !isAdvert() && (!data.video_id || data.video_id === videoId)) {
-    return operation === 'metrics' ? { url: location.href, isLive: true } : true;
+    return { url: location.href, isLive: true };
   }
-  if (operation === 'metrics') {
+  function readPausedMedia() {
     if (data?.video_id && data.video_id !== videoId) return null;
     if (isAdvert() || video.seeking || !video.paused ||
         video.readyState < 1 || !Number.isFinite(video.duration) || video.duration <= 0 ||
@@ -42,16 +42,16 @@ export function controlSilentPlayback(videoId, token, operation) {
     };
   }
   if (store.current?.token === token && store.current.video === video) {
-    if (store.current.ready && video.paused && !isAdvert()) return true;
+    if (store.current.ready && video.paused && !isAdvert()) return readPausedMedia();
     if (!store.current.finished) {
       store.current.checkMedia();
-      return store.current.ready;
+      return store.current.ready ? readPausedMedia() : null;
     }
     // A failed play is not a permanent failure of this document. YouTube can
     // deliver its media after an interrupted play request or the watchdog.
     if (video.paused && !isAdvert() && video.readyState >= 1 &&
-        Number.isFinite(video.duration) && video.duration > 0 && !video.seeking) return true;
-    if (!store.current.ready && Date.now() < store.current.retryAt) return false;
+        Number.isFinite(video.duration) && video.duration > 0 && !video.seeking) return readPausedMedia();
+    if (!store.current.ready && Date.now() < store.current.retryAt) return null;
   }
   store.current?.finish(false);
   const originalMuted = typeof player?.isMuted === 'function' ? player.isMuted() : video.muted;
@@ -153,7 +153,7 @@ export function controlSilentPlayback(videoId, token, operation) {
       }
       if (!video.paused && video.readyState >= 2) schedulePreparationPause();
     } else if (video.paused) document.querySelector('#movie_player .ytp-play-button')?.click();
-    if (finished || pauseTimer != null) return session.ready;
+    if (finished || pauseTimer != null) return session.ready ? readPausedMedia() : null;
     // The player API may initialize metadata while leaving the media paused.
     // Start the muted element too, then allow its source transitions to settle.
     playMedia();
@@ -161,7 +161,7 @@ export function controlSilentPlayback(videoId, token, operation) {
   } catch {
     finish(false);
   }
-  return session.ready;
+  return session.ready ? readPausedMedia() : null;
 }
 
 export function createSilentPlaybackPreparation() {
@@ -176,29 +176,29 @@ export function createSilentPlaybackPreparation() {
     func: controlSilentPlayback,
     args: [session.videoId, session.token, operation],
   });
-  async function runOperation(tabId, videoId, signal, operation) {
-    if (signal.aborted) return false;
+  async function readMetrics(tabId, videoId, signal) {
+    if (signal.aborted) return null;
     current ??= { tabId, videoId, token: crypto.randomUUID() };
     const session = current;
-    if (session.tabId !== tabId || session.videoId !== videoId) return false;
+    if (session.tabId !== tabId || session.videoId !== videoId) return null;
     let timer;
     let onAbort;
     let expired = false;
     let settled = false;
     try {
-      const pending = execute(session, operation).then(result => {
+      const pending = execute(session, 'sample').then(result => {
         settled = true;
         if (expired || signal.aborted || current !== session) {
           void execute(session, 'stop').catch(() => {});
-          return false;
+          return null;
         }
-        return operation === 'metrics' ? result?.[0]?.result || null : result?.[0]?.result === true;
-      }).catch(() => { settled = true; return false; });
+        return result?.[0]?.result ?? null;
+      }).catch(() => { settled = true; return null; });
       return await Promise.race([
         pending,
-        new Promise(resolve => { timer = setTimeout(() => resolve(false), 2000); }),
+        new Promise(resolve => { timer = setTimeout(() => resolve(null), 2000); }),
         new Promise(resolve => {
-          onAbort = () => resolve(false);
+          onAbort = () => resolve(null);
           signal.addEventListener('abort', onAbort, { once: true });
           if (signal.aborted) onAbort();
         }),
@@ -215,12 +215,7 @@ export function createSilentPlaybackPreparation() {
   }
 
   return {
-    preparePlayback(tabId, videoId, signal) {
-      return runOperation(tabId, videoId, signal, 'start');
-    },
-    async readMetrics(tabId, videoId, signal) {
-      return await runOperation(tabId, videoId, signal, 'metrics') || null;
-    },
+    readMetrics,
     async stop() {
       const session = current;
       current = null;

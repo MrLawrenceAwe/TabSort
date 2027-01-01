@@ -21,7 +21,34 @@ export function buildTabSnapshot() {
   };
 }
 
+// The progress page only consumes lightweight progress events. Keep sort state
+// current for commands, but defer cloning and serializing the window when the
+// popup is closed. A late context lookup must never publish an old snapshot.
+let deferred = false;
+let checkingPopup = false;
+
+export function flushPreparationSnapshot() {
+  if (deferred) broadcastSnapshotUpdate();
+}
+
 export function broadcastSnapshotUpdate({ force = false } = {}) {
+  if (!force && getAutoPreparation().status === 'running') {
+    deferred = true;
+    if (checkingPopup) return;
+    checkingPopup = true;
+    chrome.runtime.getContexts({ documentUrls: [chrome.runtime.getURL('popup/popup.html')] })
+      .then(contexts => contexts.length > 0, () => true)
+      .then(visible => {
+        checkingPopup = false;
+        if (visible && deferred) sendSnapshot(false);
+      });
+    return;
+  }
+  sendSnapshot(force);
+}
+
+function sendSnapshot(force) {
+  deferred = false;
   try {
     const snapshot = buildTabSnapshot();
     const signature = JSON.stringify(snapshot);

@@ -1,3 +1,4 @@
+import { deriveSortState } from '../sorting/derive-state.js';
 import { createSortSummary } from '../../shared/sorting/summary.js';
 import { isValidWindowId } from '../../shared/guards.js';
 
@@ -20,6 +21,7 @@ function createTrackedWindowStoreState() {
     tabRecordsById: {},
     orderedWindowTabs: [],
     groupOtherTabsBySite: false,
+    sortStateDirty: false,
     targetVideoTabOrder: [],
     trackedTabOrder: [],
     isYouTubeLayoutOrganised: false,
@@ -32,7 +34,16 @@ function createTrackedWindowStoreState() {
 
 const trackedWindowState = createTrackedWindowStoreState();
 
+export function invalidateSortState() {
+  trackedWindowState.sortStateDirty = true;
+}
+
 export function getSortState() {
+  // A command can request the current order before a deferred broadcast.
+  if (trackedWindowState.sortStateDirty) {
+    const { tabRecordsById, orderedWindowTabs, groupOtherTabsBySite } = trackedWindowState;
+    setSortState(deriveSortState(Object.values(tabRecordsById), { orderedWindowTabs, groupOtherTabsBySite }));
+  }
   return {
     targetVideoTabOrder: [...trackedWindowState.targetVideoTabOrder],
     trackedTabOrder: [...trackedWindowState.trackedTabOrder],
@@ -57,20 +68,8 @@ export function getTabRecordsById() {
   return cloneTabRecordsById(trackedWindowState.tabRecordsById);
 }
 
-export function listTabRecords() {
-  return Object.values(getTabRecordsById());
-}
-
 export function listTabIds() {
   return Object.keys(trackedWindowState.tabRecordsById).map(Number);
-}
-
-export function getOrderedWindowTabs() {
-  return trackedWindowState.orderedWindowTabs.map((tab) => ({ ...tab }));
-}
-
-export function getGroupOtherTabsBySite() {
-  return trackedWindowState.groupOtherTabsBySite;
 }
 
 export function replaceOrderedWindowTabs(tabs = [], { groupOtherTabsBySite = false } = {}) {
@@ -145,6 +144,7 @@ export function setSortState({
   isYouTubeLayoutOrganised = false,
   sortSummary = createSortSummary(),
 } = {}) {
+  trackedWindowState.sortStateDirty = false;
   trackedWindowState.targetVideoTabOrder = [...targetVideoTabOrder];
   trackedWindowState.trackedTabOrder = [...trackedTabOrder];
   trackedWindowState.isYouTubeLayoutOrganised = Boolean(isYouTubeLayoutOrganised);

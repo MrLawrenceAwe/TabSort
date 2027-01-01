@@ -1,3 +1,4 @@
+import { flushPreparationSnapshot } from '../tab-snapshot.js';
 import { applyAutoPreparedTime, applyVideoMetricsUnavailable } from '../tabs/video-state.js';
 import { createAutoPreparationRunner } from './runner.js';
 import { createPreparationWorkspace } from './workspace.js';
@@ -108,10 +109,10 @@ const runner = createAutoPreparationRunner({
           tab.windowId !== windowId || workspace.transfer?.tabId !== tabId ||
           getYouTubeVideoId(tab.url) !== getYouTubeVideoId(requestedUrl)) return;
       ownsTab = true;
-      if (!await silentPlayback.preparePlayback(tabId, getYouTubeVideoId(requestedUrl), signal)) return;
       const metrics = await silentPlayback.readMetrics(tabId, getYouTubeVideoId(requestedUrl), signal);
+      if (signal.aborted || !metrics) return;
       const currentTab = await getTab(tabId);
-      if (signal.aborted || !metrics || currentTab.windowId !== windowId ||
+      if (signal.aborted || currentTab.windowId !== windowId ||
           workspace.transfer?.tabId !== tabId) return;
       const update = derivePlaybackUpdate({
         metricsPayload: metrics, record, requestedUrl, currentTabUrl: currentTab.url,
@@ -178,6 +179,7 @@ const runner = createAutoPreparationRunner({
     else stoppedProgressWindowId = windowId;
   },
   publish(autoPreparation) {
+    if (autoPreparation.status !== 'running') flushPreparationSnapshot();
     void queueAutoPreparationToolbarIndicator(autoPreparation);
     void chrome.runtime.sendMessage({
       type: RUNTIME_MESSAGE_TYPES.AUTO_PREPARATION_UPDATED, autoPreparation,

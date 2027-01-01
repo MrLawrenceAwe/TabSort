@@ -7,7 +7,7 @@ function harness({ muted = false, reject = false } = {}) {
   const events = [];
   let resolvePlay;
   const video = {
-    muted, paused: true,
+    muted, paused: true, currentTime: 0,
     addEventListener: (name, callback) => listeners.set(name, callback),
     removeEventListener: name => listeners.delete(name),
     pause() { events.push(['pause', this.muted]); this.paused = true; },
@@ -19,14 +19,19 @@ function harness({ muted = false, reject = false } = {}) {
   };
   const windowListeners = new Map();
   globalThis.location = { href: 'https://www.youtube.com/watch?v=one' };
-  globalThis.document = { querySelector: selector => selector.includes('.ytp-play-button') ? null : video };
+  globalThis.document = { title: 'Video', querySelector: selector => selector.includes('.ytp-play-button') ? null : video };
   globalThis.window = {
     addEventListener: (name, callback) => windowListeners.set(name, callback),
     removeEventListener: name => windowListeners.delete(name),
   };
   globalThis.HTMLMediaElement = { prototype: { play() { return this.play(); } } };
-  return { video, events, listeners, windowListeners, resolve: () => resolvePlay(),
-    start: () => controlSilentPlayback('one', 'session', 'start'),
+  function playing() {
+    video.duration ??= 300;
+    video.readyState ??= 4;
+    listeners.get('playing')();
+  }
+  return { video, events, listeners, windowListeners, playing, resolve: () => resolvePlay(),
+    sample: () => controlSilentPlayback('one', 'session', 'sample'),
     stop: () => controlSilentPlayback('one', 'session', 'stop') };
 }
 
@@ -39,10 +44,10 @@ for (const muted of [false, true]) {
   test(`initializes silently, pauses before restoring muted=${muted}, and never replays while polling`, async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const h = harness({ muted });
-    assert.equal(h.start(), false);
+    assert.equal(h.sample(), null);
     assert.deepEqual(h.events, [['play', true]]);
-    assert.equal(h.start(), false);
-    h.listeners.get('playing')();
+    assert.equal(h.sample(), null);
+    h.playing();
     h.resolve();
     await Promise.resolve();
     assert.equal(h.video.muted, true);
@@ -50,7 +55,7 @@ for (const muted of [false, true]) {
     assert.equal(h.video.paused, true);
     assert.equal(h.video.muted, muted);
     assert.deepEqual(h.events[1], ['pause', true]);
-    assert.equal(h.start(), true);
+    assert.ok(h.sample());
     assert.equal(h.events.filter(([event]) => event === 'play').length, 1);
     assert.equal(h.windowListeners.size, 0);
   });
@@ -58,7 +63,7 @@ for (const muted of [false, true]) {
 
 test('Stop cancels a pending play and a late completion cannot leave playback running', async () => {
   const h = harness();
-  h.start();
+  h.sample();
   h.stop();
   assert.equal(h.video.paused, true);
   assert.equal(h.video.muted, false);
@@ -66,14 +71,14 @@ test('Stop cancels a pending play and a late completion cannot leave playback ru
   h.resolve();
   await Promise.resolve();
   assert.equal(h.video.paused, true);
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   assert.equal(h.events.filter(([event]) => event === 'play').length, 1);
 });
 
 test('Stop received before start prevents a delayed script from playing', () => {
   const h = harness();
   h.stop();
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   assert.deepEqual(h.events, []);
 });
 
@@ -84,11 +89,11 @@ test('YouTube Play is invoked while muted so the player can restore saved progre
     ? { click() {
       assert.equal(h.video.muted, true);
       h.video.currentTime = 120;
-      h.listeners.get('playing')();
+      h.playing();
     } } : h.video;
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   t.mock.timers.tick(250);
-  assert.equal(h.start(), true);
+  assert.ok(h.sample());
   assert.equal(h.video.currentTime, 120);
   assert.equal(h.video.paused, true);
   assert.equal(h.video.muted, false);
@@ -98,42 +103,42 @@ test('YouTube Play is invoked while muted so the player can restore saved progre
 
 test('play rejection restores sound and does not claim readiness', async () => {
   const h = harness({ reject: true });
-  h.start();
+  h.sample();
   await Promise.resolve();
   assert.equal(h.video.paused, true);
   assert.equal(h.video.muted, false);
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
 });
 
 for (const event of ['pagehide', 'yt-navigate-start']) {
   test(`${event} pauses playback and restores mute before leaving the page`, () => {
     const h = harness();
-    h.start();
+    h.sample();
     h.windowListeners.get(event)();
     assert.equal(h.video.paused, true);
     assert.equal(h.video.muted, false);
-    assert.equal(h.start(), false);
+    assert.equal(h.sample(), null);
   });
 }
 
 test('the watchdog stops a player that never starts, even without background cleanup', t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = harness();
-  h.start();
+  h.sample();
   t.mock.timers.tick(10000);
   assert.equal(h.video.paused, true);
   assert.equal(h.video.muted, false);
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
 });
 
 test('late media after the watchdog is accepted instead of waiting for a page reload', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const h = harness();
-  h.start();
+  h.sample();
   t.mock.timers.tick(10000);
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   Object.assign(h.video, { readyState: 4, duration: 98 });
-  assert.equal(h.start(), true);
+  assert.ok(h.sample());
   assert.equal(h.video.paused, true);
   assert.equal(h.video.muted, false);
 });
@@ -141,12 +146,12 @@ test('late media after the watchdog is accepted instead of waiting for a page re
 test('failed initialization retries after a short backoff within the same document', async t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const h = harness({ reject: true });
-  h.start();
+  h.sample();
   await Promise.resolve();
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   assert.equal(h.events.filter(([event]) => event === 'play').length, 1);
   t.mock.timers.tick(1000);
-  h.start();
+  h.sample();
   await Promise.resolve();
   assert.equal(h.events.filter(([event]) => event === 'play').length, 2);
   assert.equal(h.video.muted, false);
@@ -163,16 +168,16 @@ test('uses YouTube player API in the main world and restores its mute state afte
       calls.push('playVideo');
       assert.equal(h.video.muted, true);
       h.video.currentTime = 45;
-      h.listeners.get('playing')();
+      h.playing();
     },
     pauseVideo: () => { calls.push('pauseVideo'); },
     unMute: () => { calls.push('unMute'); },
   };
   document.querySelector = selector => selector === '#movie_player' ? player : h.video;
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   assert.deepEqual(calls, ['mute', 'playVideo']);
   t.mock.timers.tick(250);
-  assert.equal(h.start(), true);
+  assert.ok(h.sample());
   assert.deepEqual(calls, ['mute', 'playVideo', 'pauseVideo', 'unMute']);
   assert.equal(h.video.paused, true);
   assert.equal(h.video.muted, false);
@@ -185,12 +190,12 @@ test('starts the media when the player API supplies metadata but leaves it pause
   const h = harness();
   const player = { playVideo() { Object.assign(h.video, { duration: 1325, readyState: 1 }); } };
   document.querySelector = selector => selector === '#movie_player' ? player : h.video;
-  h.start();
+  h.sample();
   assert.deepEqual(h.events, [['play', true]]);
   assert.equal(h.video.paused, false);
-  h.listeners.get('playing')();
+  h.playing();
   t.mock.timers.tick(250);
-  assert.equal(h.start(), true);
+  assert.ok(h.sample());
   assert.equal(h.video.paused, true);
 });
 
@@ -209,11 +214,11 @@ test('uses the Play control when the player API leaves a cold player unstarted',
   const player = { playVideo() {}, getPlayerState: () => -1, querySelector: () => button };
   document.querySelector = selector => selector === '#movie_player' ? player
     : selector.includes('.ytp-play-button') ? button : h.video;
-  h.start();
+  h.sample();
   assert.equal(clicks, 1);
   t.mock.timers.tick(250);
-  assert.equal(h.start(), true);
-  assert.equal(controlSilentPlayback('one', 'session', 'metrics').positionSeconds, 215);
+  assert.ok(h.sample());
+  assert.equal(h.sample().positionSeconds, 215);
   assert.equal(h.events.some(([event]) => event === 'play'), false,
     'The successful player-control path must not also start the media element');
 });
@@ -226,7 +231,7 @@ test('does not toggle the Play control after the player API has started playback
     querySelector() { assert.fail('Would pause the starting video'); } };
   document.querySelector = selector => selector === '#movie_player' ? player
     : selector.includes('.ytp-play-button') ? { click() { assert.fail('Would pause the starting video'); } } : h.video;
-  h.start();
+  h.sample();
   h.stop();
 });
 
@@ -238,15 +243,15 @@ test('a source replacement AbortError waits for new metadata and starts again', 
     plays++;
     return plays === 1 ? Promise.reject({ name: 'AbortError' }) : new Promise(() => {});
   };
-  h.start();
+  h.sample();
   await Promise.resolve();
   assert.equal(h.video.muted, true);
   assert.equal(h.video.paused, true);
   h.listeners.get('loadedmetadata')();
   assert.equal(plays, 2);
-  h.listeners.get('playing')();
+  h.playing();
   t.mock.timers.tick(250);
-  assert.equal(h.start(), true);
+  assert.ok(h.sample());
   assert.equal(h.video.muted, false);
 });
 
@@ -257,14 +262,15 @@ test('autoplay extension overrides cannot block the explicitly requested muted p
   h.video.play = () => { throw new Error('NotAllowedError'); };
   HTMLMediaElement.prototype.play = function () {
     nativeCalls++;
+    Object.assign(this, { duration: 300, readyState: 4 });
     assert.equal(this.muted, true);
     this.paused = false;
     return Promise.resolve();
   };
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   await Promise.resolve();
   t.mock.timers.tick(250);
-  assert.equal(h.start(), true);
+  assert.ok(h.sample());
   assert.equal(nativeCalls, 1);
   assert.equal(h.video.paused, true);
   assert.equal(h.video.muted, false);
@@ -273,10 +279,10 @@ test('autoplay extension overrides cannot block the explicitly requested muted p
 test('same-video navigation events do not permanently cancel a preparation token', t => {
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   const h = harness();
-  h.start();
+  h.sample();
   h.windowListeners.get('yt-navigate-start')();
   t.mock.timers.tick(1000);
-  h.start();
+  h.sample();
   assert.equal(h.events.filter(([event]) => event === 'play').length, 2);
 });
 
@@ -286,17 +292,17 @@ test('a timed-out injection gets a fresh session on the next playback preparatio
   let release;
   globalThis.chrome = { scripting: { executeScript: async options => {
     calls.push(options);
-    if (options.args[2] === 'start' && !release) {
+    if (options.args[2] === 'sample' && !release) {
       return new Promise(resolve => { release = resolve; });
     }
-    return [{ result: true }];
+    return [{ result: { positionSeconds: 10 } }];
   } } };
   const preparation = createSilentPlaybackPreparation();
   const signal = new AbortController().signal;
-  const first = preparation.preparePlayback(1, 'one', signal);
+  const first = preparation.readMetrics(1, 'one', signal);
   t.mock.timers.tick(2000);
-  assert.equal(await first, false);
-  assert.equal(await preparation.preparePlayback(1, 'one', signal), true);
+  assert.equal(await first, null);
+  assert.equal((await preparation.readMetrics(1, 'one', signal)).positionSeconds, 10);
   const [oldStart, , newStart] = calls;
   assert.notEqual(oldStart.args[1], newStart.args[1]);
   release([{ result: true }]);
@@ -315,56 +321,63 @@ test('preparation can start, read and stop before a loading document becomes idl
   globalThis.chrome = { scripting: { executeScript: options => {
     if (!options.injectImmediately) return new Promise(() => {});
     operations.push(options.args[2]);
-    return Promise.resolve([{ result: options.args[2] === 'metrics' ? metrics : true }]);
+    return Promise.resolve([{ result: options.args[2] === 'sample' ? metrics : null }]);
   } } };
   const preparation = createSilentPlaybackPreparation();
   const signal = new AbortController().signal;
-  const started = preparation.preparePlayback(1, 'one', signal);
+  const started = preparation.readMetrics(1, 'one', signal);
   await new Promise(resolve => setImmediate(resolve));
   t.mock.timers.tick(2000);
-  assert.equal(await started, true, 'Start must run while document_idle is still pending');
-  assert.deepEqual(await preparation.readMetrics(1, 'one', signal), metrics);
+  assert.deepEqual(await started, metrics);
   await preparation.stop();
-  assert.deepEqual(operations, ['start', 'metrics', 'stop']);
+  assert.deepEqual(operations, ['sample', 'stop']);
 });
 
 test('a different video cannot be initialized by a stale request', () => {
   const h = harness();
   location.href = 'https://www.youtube.com/watch?v=another';
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   assert.deepEqual(h.events, []);
 });
 
-test('reads the verified paused media directly without a content-script message', () => {
+test('reads the verified paused media directly without a content-script message', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = harness();
   document.title = 'Test video - YouTube';
   Object.assign(h.video, { readyState: 4, duration: 100, currentTime: 25, playbackRate: 2 });
-  const metrics = controlSilentPlayback('one', 'session', 'metrics');
+  assert.equal(h.sample(), null);
+  t.mock.timers.tick(250);
+  const metrics = h.sample();
   assert.deepEqual(metrics, {
     url: location.href, title: 'Test video', playbackMetricsReady: true,
     mediaDurationSeconds: 100, positionSeconds: 25,
     isLive: false,
   });
-  assert.deepEqual(h.events, []);
+  assert.equal(h.events.length, 2);
 });
 
-test('direct metrics reject adverts, other video identities, seeking and unready media', () => {
+test('direct metrics reject adverts, other video identities, seeking and unready media', t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   const h = harness();
   Object.assign(h.video, { readyState: 4, duration: 100, currentTime: 25 });
-  let advert = true;
+  h.sample();
+  t.mock.timers.tick(250);
+  assert.ok(h.sample());
+  let advert = false;
   let id = 'one';
   const player = { getVideoData: () => ({ video_id: id }), classList: { contains: () => advert } };
   document.querySelector = selector => selector === '#movie_player' ? player : h.video;
-  assert.equal(controlSilentPlayback('one', 'session', 'metrics'), null);
-  advert = false;
   id = 'other';
-  assert.equal(controlSilentPlayback('one', 'session', 'metrics'), null);
+  assert.equal(h.sample(), null);
   id = 'one';
   h.video.seeking = true;
-  assert.equal(controlSilentPlayback('one', 'session', 'metrics'), null);
+  assert.equal(h.sample(), null);
   h.video.seeking = false;
   h.video.readyState = 0;
-  assert.equal(controlSilentPlayback('one', 'session', 'metrics'), null);
+  assert.equal(h.sample(), null);
+  h.video.readyState = 4;
+  advert = true;
+  assert.equal(h.sample(), null);
 });
 
 test('metadata and saved position can prepare a stalled buffer without waiting for playing', t => {
@@ -372,13 +385,13 @@ test('metadata and saved position can prepare a stalled buffer without waiting f
   const h = harness();
   document.title = 'Video - YouTube';
   Object.assign(h.video, { readyState: 1, duration: 1713.301, currentTime: 1461 });
-  h.start();
+  h.sample();
   assert.equal(h.video.muted, true);
   t.mock.timers.tick(250);
   assert.equal(h.video.paused, true);
   assert.equal(h.video.muted, false);
-  assert.equal(h.start(), true);
-  const metrics = controlSilentPlayback('one', 'session', 'metrics');
+  assert.ok(h.sample());
+  const metrics = h.sample();
   assert.equal(metrics.positionSeconds, 1461);
   assert.equal(metrics.mediaDurationSeconds, 1713.301);
 });
@@ -388,17 +401,17 @@ test('abort releases a stalled script call and cleans up a late start', async ()
   let release;
   globalThis.chrome = { scripting: { executeScript: async options => {
     calls.push(options);
-    return options.args[2] === 'start' ? new Promise(resolve => { release = resolve; }) : [];
+    return options.args[2] === 'sample' ? new Promise(resolve => { release = resolve; }) : [];
   } } };
   const controller = new AbortController();
   const preparation = createSilentPlaybackPreparation();
-  const pending = preparation.preparePlayback(1, 'one', controller.signal);
+  const pending = preparation.readMetrics(1, 'one', controller.signal);
   controller.abort();
-  assert.equal(await pending, false);
+  assert.equal(await pending, null);
   await preparation.stop();
   release([{ result: true }]);
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls.map(call => call.args[2]), ['start', 'stop', 'stop']);
+  assert.deepEqual(calls.map(call => call.args[2]), ['sample', 'stop', 'stop']);
   assert.ok(calls.every(call => call.world === 'MAIN'));
 });
 
@@ -407,15 +420,15 @@ test('a player that resumes after preparation is paused again instead of remaini
   const h = harness();
   document.title = 'Video - YouTube';
   Object.assign(h.video, { readyState: 4, duration: 100, currentTime: 25 });
-  h.start();
+  h.sample();
   t.mock.timers.tick(250);
-  assert.equal(h.start(), true);
+  assert.ok(h.sample());
   h.video.paused = false;
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   assert.equal(h.video.muted, true);
   t.mock.timers.tick(250);
-  assert.equal(h.start(), true);
-  assert.equal(controlSilentPlayback('one', 'session', 'metrics').positionSeconds, 25);
+  assert.ok(h.sample());
+  assert.equal(h.sample().positionSeconds, 25);
 });
 
 test('an advert keeps playing muted until content replaces it instead of being paused forever', t => {
@@ -426,21 +439,21 @@ test('an advert keeps playing muted until content replaces it instead of being p
   const player = { playVideo() {}, classList: { contains: () => advert } };
   document.querySelector = selector => selector === '#movie_player' ? player : h.video;
   Object.assign(h.video, { readyState: 4, duration: 30, currentTime: 0 });
-  h.start();
-  h.listeners.get('playing')();
+  h.sample();
+  h.playing();
   t.mock.timers.tick(250);
   assert.equal(h.video.paused, false);
   assert.equal(h.video.muted, true);
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   advert = false;
   Object.assign(h.video, { duration: 100, currentTime: 25 });
   // The same media element can switch to content without another playing event.
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   t.mock.timers.tick(250);
-  assert.equal(h.start(), true);
+  assert.ok(h.sample());
   assert.equal(h.video.paused, true);
   assert.equal(h.video.muted, false);
-  assert.equal(controlSilentPlayback('one', 'session', 'metrics').positionSeconds, 25);
+  assert.equal(h.sample().positionSeconds, 25);
 });
 
 test('an advert appearing during the pause delay stays muted and Stop still pauses it', t => {
@@ -450,12 +463,12 @@ test('an advert appearing during the pause delay stays muted and Stop still paus
   const player = { playVideo() {}, classList: { contains: () => advert } };
   document.querySelector = selector => selector === '#movie_player' ? player : h.video;
   Object.assign(h.video, { readyState: 4, duration: 100, currentTime: 25 });
-  h.start();
+  h.sample();
   advert = true;
   t.mock.timers.tick(250);
   assert.equal(h.video.paused, false);
   assert.equal(h.video.muted, true);
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   h.stop();
   assert.equal(h.video.paused, true);
   assert.equal(h.video.muted, false);
@@ -467,9 +480,9 @@ test('background polling completes preparation when hidden-page timers are throt
   t.mock.method(Date, 'now', () => now);
   const h = harness();
   Object.assign(h.video, { readyState: 1, duration: 2355.841, currentTime: 624 });
-  h.start();
+  h.sample();
   now += 500; // No page timer callbacks run while the window is hidden.
-  assert.equal(h.start(), true);
+  assert.ok(h.sample());
   assert.equal(h.video.paused, true);
   assert.equal(h.video.muted, false);
 });
@@ -479,9 +492,9 @@ test('background polling enforces the watchdog even when page timers never fire'
   let now = 1000;
   t.mock.method(Date, 'now', () => now);
   const h = harness();
-  h.start();
+  h.sample();
   now += 10000;
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   assert.equal(h.video.paused, true);
   assert.equal(h.video.muted, false);
 });
@@ -501,10 +514,10 @@ test('Shorts preparation uses the Shorts player rather than the empty watch-page
     '#shorts-player video': h.video,
     'video': emptyVideo,
   })[selector] ?? null;
-  assert.equal(h.start(), false);
+  assert.equal(h.sample(), null);
   t.mock.timers.tick(250);
-  assert.equal(h.start(), true);
-  assert.equal(controlSilentPlayback('one', 'session', 'metrics').positionSeconds, 12);
+  assert.ok(h.sample());
+  assert.equal(h.sample().positionSeconds, 12);
   assert.equal(h.video.paused, true);
 });
 
@@ -512,11 +525,11 @@ test('an identified live stream needs neither playback nor a finite duration', (
   const h = harness({ muted: true });
   h.video.duration = Infinity;
   h.video.getVideoData = () => ({ video_id: 'one', isLive: true });
-  assert.equal(h.start(), true);
+  assert.ok(h.sample());
   assert.deepEqual(h.events, []);
-  const result = controlSilentPlayback('one', 'session', 'metrics');
+  const result = h.sample();
   assert.equal(result.isLive, true);
   assert.equal(result.url, location.href);
   h.video.getVideoData = () => ({ video_id: 'previous', isLive: true });
-  assert.equal(controlSilentPlayback('one', 'session', 'metrics'), null);
+  assert.equal(h.sample(), null);
 });

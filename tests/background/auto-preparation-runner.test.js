@@ -35,21 +35,24 @@ function harness(overrides = {}) {
     now: () => time, advance: ms => { time += ms; } };
 }
 
-test('read latency counts toward polling and successful reads begin settling immediately', async () => {
-  const reads = [];
-  const h = harness({
-    playbackWaitTimeoutMs: 15000, pollMs: 500, settleMs: 3000,
-    refresh: async id => {
-      reads.push(h.now());
-      h.advance(200);
-      Object.assign(h.tabs.get(id), { ready: true, remainingSeconds: 100 });
-    },
+for (const loaded of [true, false]) {
+  test(`read latency counts toward polling and settling begins immediately (loaded=${loaded})`, async () => {
+    const reads = [];
+    const h = harness({
+      playbackWaitTimeoutMs: 15000, pollMs: 500, settleMs: 3000,
+      refresh: async id => {
+        reads.push(h.now());
+        h.advance(200);
+        Object.assign(h.tabs.get(id), { ready: true, remainingSeconds: 100 });
+      },
+    });
+    h.tabs.get(1).loaded = loaded;
+    h.runner.start(1, h.items.slice(0, 1));
+    assert.equal((await h.finished).ready, 1);
+    assert.deepEqual(reads, [0, 500, 1000, 1500, 2000, 2500, 3000]);
+    assert.equal(h.now(), 3200);
   });
-  h.runner.start(1, h.items.slice(0, 1));
-  assert.equal((await h.finished).ready, 1);
-  assert.deepEqual(reads, [0, 500, 1000, 1500, 2000, 2500, 3000]);
-  assert.equal(h.now(), 3200);
-});
+}
 
 test('polling waits only until the deadline and starts no read after it', async () => {
   const reads = [];

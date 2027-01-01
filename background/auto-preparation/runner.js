@@ -75,7 +75,7 @@ export function createAutoPreparationRunner({
       // polling interval instead of adding to it on every iteration.
       const untilNextRead = lastRefreshAt == null ? 0 : lastRefreshAt + pollMs - now();
       const waitMs = Math.max(0, Math.min(
-        tab.loaded ? untilNextRead : pollMs,
+        tab.discarded ? pollMs : untilNextRead,
         deadline - now(),
       ));
       if (waitMs > 0) await delay(waitMs);

@@ -13,7 +13,7 @@ export function createPreparationStorage(sessionValues = {}, journalValues = {})
 export function createPreparationServiceFixture(count, onCreate = () => {}) {
   ensureChromeApi({ tabs: true });
   chrome.scripting = { executeScript: async options => [{ result:
-    options.args?.[2] === 'metrics'
+    options.args?.[2] === 'sample'
       ? await chrome.tabs.sendMessage(options.target.tabId).catch(() => null)
       : true,
   }] };
