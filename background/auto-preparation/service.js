@@ -1,7 +1,7 @@
 import { flushPreparationSnapshot } from '../tab-snapshot.js';
 import { applyAutoPreparedTime, applyVideoMetricsUnavailable } from '../tabs/video-state.js';
 import { createAutoPreparationRunner } from './runner.js';
-import { createPreparationWorkspace } from './workspace.js';
+import { createPreparationWorkspace, matchesPreparationVideo } from './workspace.js';
 import { setPreparingTabRecord } from './placeholder.js';
 import { getAutoPreparation, autoPreparationState, getPreparationWindowId, setPreparationWindowId } from './state.js';
 import { getTab, listWindowTabs, getTabLoadState } from '../tabs/chrome-tabs.js';
@@ -66,7 +66,7 @@ const runner = createAutoPreparationRunner({
     const videoId = getYouTubeVideoId(tab.url);
     return {
       active: tab.active, discarded: tab.discarded, videoId,
-      excluded: tab.pinned || record?.isLive || !videoId || (!isInPreparationWindow && tab.active),
+      excluded: tab.pinned || record?.isLive || !matchesPreparationVideo(tab, videoId) || (!isInPreparationWindow && tab.active),
       loaded: !tab.discarded && tab.status === 'complete',
       ready: !tab.discarded &&
         videoId === getYouTubeVideoId(record?.url) && hasReadyRemainingTime(record),
@@ -80,16 +80,15 @@ const runner = createAutoPreparationRunner({
     return workspace.moveTabToPreparationWindow(tabId, windowId, record.url);
   },
   async retryTabPreparation(tabId, _windowId, signal) {
+    await silentPlayback.stop();
+    await focusRecovery.reset();
     const tab = await getTab(tabId).catch(() => null);
     const record = preparationRecordsById.get(tabId);
     if (signal.aborted || !tab || !record || tab.pinned || record.isLive ||
         !tab.active || tab.windowId !== workspace.windowId ||
         workspace.transfer?.tabId !== tabId ||
-        getYouTubeVideoId(tab.url) !== getYouTubeVideoId(record.url)) return false;
+        !matchesPreparationVideo(tab, getYouTubeVideoId(record.url))) return false;
     applyVideoMetricsUnavailable(record);
-    await silentPlayback.stop();
-    await focusRecovery.reset();
-    if (signal.aborted) return false;
     await chrome.tabs.reload(tabId);
     return true;
   },
@@ -107,12 +106,13 @@ const runner = createAutoPreparationRunner({
       const tab = await getTab(tabId);
       if (signal.aborted || tab.pinned || record?.isLive || !tab.active ||
           tab.windowId !== windowId || workspace.transfer?.tabId !== tabId ||
-          getYouTubeVideoId(tab.url) !== getYouTubeVideoId(requestedUrl)) return;
+          !matchesPreparationVideo(tab, getYouTubeVideoId(requestedUrl))) return;
       ownsTab = true;
       const metrics = await silentPlayback.readMetrics(tabId, getYouTubeVideoId(requestedUrl), signal);
       if (signal.aborted || !metrics) return;
       const currentTab = await getTab(tabId);
       if (signal.aborted || currentTab.windowId !== windowId ||
+          !matchesPreparationVideo(currentTab, getYouTubeVideoId(requestedUrl)) ||
           workspace.transfer?.tabId !== tabId) return;
       const update = derivePlaybackUpdate({
         metricsPayload: metrics, record, requestedUrl, currentTabUrl: currentTab.url,
@@ -143,7 +143,7 @@ const runner = createAutoPreparationRunner({
     const returned = await workspace.returnTab();
     setPreparingTabRecord(null);
     if (!returned) return;
-    const sameVideo = getYouTubeVideoId(returned.url) === getYouTubeVideoId(record?.url);
+    const sameVideo = matchesPreparationVideo(returned, getYouTubeVideoId(record?.url));
     if (autoPrepared && sameVideo && !(wasDiscarded && !returned.active)) {
       await saveAutoPreparedTab(record, { discarded: Boolean(returned.discarded), loading: returned.status === 'loading' });
     }
@@ -164,8 +164,9 @@ const runner = createAutoPreparationRunner({
     }
     const tab = await getTab(tabId);
     if (tab.windowId !== getTrackedWindowId()) return;
-    const next = reconcileTabRecord(tab, record ?? {}, getTabLoadState(tab), { videoChanged: !sameVideo });
-    if (autoPrepared && sameVideo) {
+    const stillCurrent = sameVideo && matchesPreparationVideo(tab, getYouTubeVideoId(record?.url));
+    const next = reconcileTabRecord(tab, record ?? {}, getTabLoadState(tab), { videoChanged: !stillCurrent });
+    if (autoPrepared && stillCurrent) {
       applyAutoPreparedTime(next, getYouTubeVideoId(record.url), record.videoDetails, tab.url);
     }
     setTabRecord(tab.id, next);
@@ -269,9 +270,16 @@ export async function stopAndReturnPreparationVideo(placeholderTab) {
   // whose lifetime does not depend on that page remaining open.
   let tab;
   try { tab = await getTab(transfer?.tabId ?? originalTabId); } catch { /* Video was closed. */ }
-  const selected = tab
-    ? await chrome.tabs.update(tab.id, { active: true })
-    : await chrome.tabs.update(placeholderTab.id, { url: originalUrl, active: true });
+  let selected;
+  if (matchesPreparationVideo(tab, getYouTubeVideoId(originalUrl))) {
+    selected = await chrome.tabs.update(tab.id, { active: true });
+  } else {
+    const current = await getTab(placeholderTab.id);
+    if (current.url !== placeholderTab.url || (current.pendingUrl && current.pendingUrl !== current.url)) {
+      throw new Error('The placeholder has navigated away.');
+    }
+    selected = await chrome.tabs.update(current.id, { url: originalUrl, active: true });
+  }
   await chrome.windows.update(selected.windowId, { focused: true });
   return { ok: true };
 }

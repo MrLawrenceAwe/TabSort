@@ -464,3 +464,32 @@ test('placeholder return selects the replacement created by re-discard during St
   assert.equal(focused, 1);
   assert.equal(h.tabs.has(placeholder.id), false);
 });
+
+test('Stop does not discard a sleeping video navigating elsewhere during return', { timeout: 2000 }, async () => {
+  const h = createPreparationServiceFixture(1);
+  const video = h.tabs.get(1);
+  video.discarded = true;
+  chrome.tabs.reload = async () => { video.discarded = false; };
+  chrome.tabs.sendMessage = async () => null;
+  chrome.tabs.discard = test.mock.fn();
+  await startAutoPreparation({ windowId: 1 });
+  await waitForPhase('reading');
+  video.pendingUrl = 'https://example.org/';
+  await stopAutoPreparation();
+  assert.equal(chrome.tabs.discard.mock.callCount(), 0);
+  assert.equal(video.windowId, 1);
+  assert.deepEqual(h.saved, {});
+});
+
+test('a recovery link reopens its video instead of selecting an unrelated tab with a reused ID', async () => {
+  const h = createPreparationServiceFixture(1);
+  const originalUrl = h.tabs.get(1).url;
+  h.tabs.get(1).url = 'https://example.org/';
+  const placeholder = await chrome.tabs.create({
+    windowId: 1, url: chrome.runtime.getURL('preparation/placeholder.html?tabId=1&url=' + encodeURIComponent(originalUrl)),
+  });
+  chrome.windows.update = async () => {};
+  await stopAndReturnPreparationVideo(placeholder);
+  assert.equal(h.tabs.get(1).active, false);
+  assert.equal(h.tabs.get(placeholder.id).url, originalUrl);
+});

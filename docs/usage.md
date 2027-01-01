@@ -90,6 +90,9 @@ unavailable. Waking, reloading, navigating, or closing a tab invalidates its sav
 result. Restarting Chrome clears the session cache.
 
 After a worker restart or extension reload, TabSort uses its saved local journal to return
-an outstanding video. If its original window was closed, the video remains safely
+an outstanding video. If the saved video ID is missing, the tab shows a different
+video, or another page is loading, TabSort leaves the tab in place and keeps any
+placeholder available to reopen the original video.
+If its original window was closed, the video remains safely
 in the preparation window. The toolbar's preparation badge and title reset when
 the worker restarts.

@@ -1,4 +1,10 @@
+import { getYouTubeVideoId } from '../../shared/youtube/urls.js';
 import { getTab } from '../tabs/chrome-tabs.js';
+
+export function matchesPreparationVideo(tab, videoId) {
+  return Boolean(videoId) && getYouTubeVideoId(tab?.url) === videoId &&
+    (!tab.pendingUrl || tab.pendingUrl === tab.url);
+}
 
 const JOURNAL_KEY = 'autoPreparationWorkspace';
 
@@ -15,7 +21,15 @@ export function createPreparationWorkspace() {
     }
   }
   const readTab = async id => { try { return await getTab(id); } catch { return null; } };
-  const isPlaceholder = tab => tab?.url?.startsWith(chrome.runtime.getURL('preparation/placeholder.html'));
+  function isPlaceholder(tab) {
+    if (!tab?.url || (tab.pendingUrl && tab.pendingUrl !== tab.url)) return false;
+    const url = new URL(tab.url);
+    const videoId = getYouTubeVideoId(url.searchParams.get('url'));
+    url.search = '';
+    url.hash = '';
+    return url.href === chrome.runtime.getURL('preparation/placeholder.html') &&
+      videoId === workspace.transfer.videoId;
+  }
 
   async function removeProgressTabs(windowId, { signal } = {}) {
     if (signal?.aborted) return false;
@@ -44,13 +58,21 @@ export function createPreparationWorkspace() {
     }
   }
 
-  async function returnTab() {
+  async function returnTab({ recovering = false } = {}) {
     const transfer = workspace?.transfer;
     if (!transfer) return null;
     const tab = await readTab(transfer.tabId);
     const placeholder = await readTab(transfer.placeholderId);
     if (!tab) {
       // The user closed the preparation tab/window. Keep its recovery link.
+      workspace.transfer = null;
+      await persist();
+      return null;
+    }
+    // Local journals outlive browser sessions, but numeric tab IDs do not.
+    // Keep the recovery link when the saved video cannot be verified.
+    if (recovering && !matchesPreparationVideo(tab, transfer.videoId)) {
+      await restoreTabSound(transfer);
       workspace.transfer = null;
       await persist();
       return null;
@@ -106,14 +128,15 @@ export function createPreparationWorkspace() {
       // Do not activate the returned tab: the user's selection stays untouched.
     }
     await restoreTabSound(transfer);
-    if (isPlaceholder(placeholder)) await chrome.tabs.remove(placeholder.id);
+    const latest = await readTab(transfer.placeholderId);
+    if (isPlaceholder(latest)) await chrome.tabs.remove(latest.id);
     workspace.transfer = null;
     await persist();
     return await readTab(tab.id);
   }
 
-  async function finishSession() {
-    await returnTab();
+  async function finishSession(options) {
+    await returnTab(options);
     if (!workspace) return;
     workspace = null;
     await chrome.storage.local.remove(JOURNAL_KEY);
@@ -154,7 +177,7 @@ export function createPreparationWorkspace() {
         windowId: sourceWindowId, active: false, url: url.href,
       }));
       workspace.transfer = {
-        tabId, placeholderId: placeholder.id, sourceWindowId, index: tab.index, group,
+        tabId, videoId: getYouTubeVideoId(tab.url), placeholderId: placeholder.id, sourceWindowId, index: tab.index, group,
       };
       await persist();
       if (tab.groupId >= 0) await step('Adding placeholder to group', () => chrome.tabs.group({ tabIds: placeholder.id, groupId: tab.groupId }));
@@ -192,7 +215,8 @@ export function createPreparationWorkspace() {
       // Start its navigation explicitly before activation instead of spending
       // the whole preparation deadline waiting for a visibility-triggered load.
       const moved = await getTab(tabId);
-      if (moved.windowId !== workspace.windowId || moved.url !== current.url) return false;
+      if (moved.windowId !== workspace.windowId || moved.url !== current.url ||
+          (moved.pendingUrl && moved.pendingUrl !== current.url)) return false;
       if (moved.discarded) {
         await step('Waking sleeping video', () => chrome.tabs.reload(tabId));
       }
@@ -213,7 +237,7 @@ export function createPreparationWorkspace() {
       workspace = saved[JOURNAL_KEY] ?? null;
       if (!workspace) return;
       const recoveredWindowId = workspace.windowId;
-      await finishSession();
+      await finishSession({ recovering: true });
       // The run state itself cannot survive a service-worker restart. Remove
       // only our stale progress page; leave any user-added tabs alone.
       await removeProgressTabs(recoveredWindowId);

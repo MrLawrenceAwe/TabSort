@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import test from 'node:test';
+import test, { after, before, mock } from 'node:test';
 import { createPreparationServiceFixture } from '../helpers/preparation-service-fixture.js';
 import { getAutoPreparation } from '../../background/auto-preparation/state.js';
 import { getMutableTabRecord } from '../../background/windows/tracked-window-store.js';
 
-test('the attempt deadline cancels a stalled playback sample and rejects late data', { timeout: 2000 }, async t => {
-  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
-  // Import after installing the clock so the runner captures the mocked Date.now.
+// Install one clock before importing the runner, which captures Date.now.
+before(() => mock.timers.enable({ apis: ['setTimeout', 'Date'] }));
+after(() => mock.timers.reset());
+
+test('the attempt deadline cancels a stalled playback sample and rejects late data', { timeout: 2000 }, async () => {
   const { startAutoPreparation, stopAutoPreparation } = await import(
     '../../background/auto-preparation/service.js'
   );
@@ -25,7 +27,7 @@ test('the attempt deadline cancels a stalled playback sample and rejects late da
     const operation = args[2];
     operations.push(operation);
     if (operation === 'sample') {
-      t.mock.timers.tick(59900);
+      mock.timers.tick(59900);
       enteredOperation();
       return new Promise(resolve => { releaseOperation = resolve; });
     }
@@ -34,7 +36,7 @@ test('the attempt deadline cancels a stalled playback sample and rejects late da
   assert.equal((await startAutoPreparation({ windowId: 1 })).ok, true);
   await entered;
   try {
-    t.mock.timers.tick(100);
+    mock.timers.tick(100);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(reloads, 1, 'Retry starts when the remaining 100 ms expires');
     assert.equal(getAutoPreparation().status, 'complete');
@@ -51,5 +53,28 @@ test('the attempt deadline cancels a stalled playback sample and rejects late da
   } finally {
     await stopAutoPreparation();
     releaseOperation([{ result: null }]);
+  }
+});
+
+test('a navigation starting during retry cleanup prevents the reload', { timeout: 2000 }, async () => {
+  const { startAutoPreparation, stopAutoPreparation } = await import('../../background/auto-preparation/service.js');
+  const h = createPreparationServiceFixture(1);
+  chrome.tabs.reload = mock.fn();
+  chrome.scripting.executeScript = async ({ args }) => {
+    if (args[2] === 'sample') mock.timers.tick(59999);
+    if (args[2] === 'stop') h.tabs.get(1).pendingUrl = 'https://example.org/';
+    return [{ result: null }];
+  };
+  try {
+    assert.equal((await startAutoPreparation({ windowId: 1 })).ok, true);
+    await new Promise(resolve => setImmediate(resolve));
+    mock.timers.tick(1);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(getAutoPreparation().status, 'complete');
+    assert.equal(getAutoPreparation().skipped, 1);
+    assert.equal(h.tabs.get(1).pendingUrl, 'https://example.org/');
+    assert.equal(chrome.tabs.reload.mock.callCount(), 0);
+  } finally {
+    await stopAutoPreparation();
   }
 });

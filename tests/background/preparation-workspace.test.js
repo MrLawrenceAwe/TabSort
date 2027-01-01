@@ -342,3 +342,43 @@ test('rechecks selection after ungrouping and restores the group in place', asyn
   assert.equal(h.tabs.get(2).groupId, 7);
   assert.equal(h.calls.some(([action, id, options]) => action === 'move' && id === 2 && options.windowId), false);
 });
+
+for (const field of ['url', 'pendingUrl']) {
+  test(`preserves a placeholder whose ${field} changes while the video returns`, async () => {
+    const h = harness();
+    await h.workspace.create(1);
+    await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
+    const { placeholderId } = h.workspace.transfer;
+    const move = chrome.tabs.move;
+    chrome.tabs.move = async (id, options) => {
+      await move(id, options);
+      if (options.windowId === 1) h.tabs.get(placeholderId)[field] = 'https://example.org/';
+    };
+    await h.workspace.finishSession();
+    assert.equal(h.tabs.get(placeholderId)?.[field], 'https://example.org/');
+    assert.equal(h.tabs.get(2).windowId, 1);
+    assert.equal(h.saved.autoPreparationWorkspace, undefined);
+  });
+}
+
+for (const scenario of ['different video', 'unrelated page', 'pending navigation', 'missing video ID']) {
+  test(`recovery leaves an unverifiable tab and its recovery link in place: ${scenario}`, async () => {
+    const h = harness();
+    await h.workspace.create(1);
+    await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
+    const transfer = h.saved.autoPreparationWorkspace.transfer;
+    assert.equal(transfer.videoId, 'test');
+    const tab = h.tabs.get(2);
+    if (scenario === 'different video') tab.url = 'https://www.youtube.com/watch?v=other';
+    if (scenario === 'unrelated page') tab.url = 'https://example.org/';
+    if (scenario === 'pending navigation') tab.pendingUrl = 'https://example.org/';
+    if (scenario === 'missing video ID') delete transfer.videoId;
+    h.calls.length = 0;
+    await createPreparationWorkspace().recover();
+    assert.equal(h.calls.some(([action]) => action === 'move'), false);
+    assert.equal(tab.windowId, 3);
+    assert.equal(tab.mutedInfo.muted, false);
+    assert.ok(h.tabs.has(transfer.placeholderId));
+    assert.equal(h.saved.autoPreparationWorkspace, undefined);
+  });
+}
