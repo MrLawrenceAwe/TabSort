@@ -26,6 +26,7 @@ export function buildTabSnapshot() {
 // popup is closed. A late context lookup must never publish an old snapshot.
 let deferred = false;
 let checkingPopup = false;
+let recheckPopup = false;
 
 export function flushPreparationSnapshot() {
   if (deferred) broadcastSnapshotUpdate();
@@ -34,13 +35,20 @@ export function flushPreparationSnapshot() {
 export function broadcastSnapshotUpdate({ force = false } = {}) {
   if (!force && getAutoPreparation().status === 'running') {
     deferred = true;
-    if (checkingPopup) return;
+    if (checkingPopup) {
+      // An empty result can predate a popup opened during the lookup.
+      recheckPopup = true;
+      return;
+    }
     checkingPopup = true;
+    recheckPopup = false;
     chrome.runtime.getContexts({ documentUrls: [chrome.runtime.getURL('popup/popup.html')] })
       .then(contexts => contexts.length > 0, () => true)
       .then(visible => {
         checkingPopup = false;
-        if (visible && deferred) sendSnapshot(false);
+        if (!deferred) return;
+        if (visible) sendSnapshot(false);
+        else if (recheckPopup) broadcastSnapshotUpdate();
       });
     return;
   }
