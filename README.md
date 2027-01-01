@@ -15,8 +15,9 @@ Chrome extension that keeps YouTube video tabs organised by the time you still h
 3. Visit `chrome://extensions`, enable **Developer mode**, and choose **Load unpacked**.
 4. Select the project directory.
 
-For a packaged copy, run `npm run package`, extract the ZIP from `release/`, and
-select the extracted directory when loading the unpacked extension.
+For a packaged copy, install the test browser with `npx playwright install chromium`
+and run `npm run package`. Extract the ZIP from `release/` and select the extracted
+directory when loading the unpacked extension.
 
 ## Quick walkthrough
 
@@ -35,16 +36,16 @@ See [the usage guide](docs/usage.md) for sleeping tabs, session recovery and Sto
 
 ## Development
 
-Requires Node.js 22+ and Chrome for installation. For automated browser tests, install Chromium first:
+Use Node.js 22+ and run `npm ci` once. The default `npm run check` builds the
+extension and runs static checks and Node tests without launching a browser.
+Use `npm run check:static` for documentation and naming changes.
 
-```sh
-npm ci
-npx playwright install chromium
-npm run check
-npm run package
-```
+Install Chromium with `npx playwright install chromium` before running browser
+checks. Use `npm run check:popup` or `npm run check:prepare` for focused changes.
+For major refactors, use `npm run check:full`. CI and `npm run package` run the
+full suite before creating a ZIP.
 
-See [development and architecture](docs/development.md). CI installs Chromium before running the complete check suite and uploads the packaged extension.
+See [choosing checks and packaging](docs/development.md#checks-and-packaging).
 
 For a synthetic popup preview without installing the extension, serve the repository with `python3 -m http.server 8766 --bind 127.0.0.1` and open `/docs/preview.html`. The preview reuses the popup markup with fixed synthetic data and mock browser APIs; its buttons do not operate real tabs.
 

@@ -9,8 +9,12 @@
     "test:e2e": "playwright test",
     "lint": "eslint .",
     "validate:release": "node scripts/validate-release.mjs",
-    "package": "npm run build && npm run validate:release && node scripts/package-extension.mjs",
-    "check": "npm run build && npm test && npm run test:e2e && npm run lint && node scripts/check-static.mjs && npm run validate:release"
+    "check": "npm run build && npm run check:static && npm test",
+    "check:static": "npm run lint && node scripts/check-static.mjs && npm run validate:release",
+    "check:popup": "npm run build && node --test \"tests/popup/*.test.js\" tests/shared/tab-guidance.test.js tests/preferences.test.js && npm run test:e2e -- extension-smoke.spec.js responsiveness.spec.js",
+    "check:prepare": "npm run build && node --test \"tests/background/*preparation*.test.js\" \"tests/shared/preparation-*.test.js\" tests/background/focus-recovery.test.js tests/background/session-cache.test.js tests/background/silent-playback.test.js tests/background/tiktok-pip-integration.test.js tests/background/toolbar-indicator.test.js && npm run test:e2e -- auto-preparation.spec.js preparation-recovery.spec.js discarded-workspace.spec.js",
+    "check:full": "npm run check && npm run test:e2e",
+    "package": "npm run check:full && node scripts/package-extension.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.62.0",

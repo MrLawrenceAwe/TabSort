@@ -141,9 +141,11 @@ export function createPreparationWorkspace() {
       await persist();
       return window.id;
     },
-    async moveTabToPreparationWindow(tabId, sourceWindowId) {
+    async moveTabToPreparationWindow(tabId, sourceWindowId, expectedUrl) {
+      const canMove = tab => tab.windowId === sourceWindowId && !tab.active && !tab.pinned &&
+        tab.url === expectedUrl && (!tab.pendingUrl || tab.pendingUrl === expectedUrl);
       const tab = await getTab(tabId);
-      if (tab.windowId !== sourceWindowId || tab.active || tab.pinned) return false;
+      if (!canMove(tab)) return false;
       const group = tab.groupId >= 0 ? await chrome.tabGroups.get(tab.groupId) : null;
       const url = new URL(chrome.runtime.getURL('preparation/placeholder.html'));
       url.searchParams.set('tabId', String(tab.id));
@@ -162,7 +164,7 @@ export function createPreparationWorkspace() {
       // Recheck after creating the placeholder: a tab selected meanwhile belongs
       // to the user and must stay in their window.
       const current = await getTab(tabId);
-      if (current.active || current.pinned || current.windowId !== sourceWindowId) return false;
+      if (!canMove(current)) return false;
       // Page autoplay can precede the first player script. Journal ownership
       // before muting so worker recovery can also restore the tab's sound.
       if (!current.mutedInfo?.muted) {
@@ -176,8 +178,15 @@ export function createPreparationWorkspace() {
       if (current.groupId >= 0) {
         workspace.transfer.returnWindowId = sourceWindowId;
         await persist();
+        if (!canMove(await getTab(tabId))) {
+          // No ungroup took place. Cleanup only needs to undo the mute and placeholder.
+          delete workspace.transfer.returnWindowId;
+          return false;
+        }
         await step('Removing video from source group', () => chrome.tabs.ungroup(tabId));
       }
+      // Muting and ungrouping both yield to the user. Recheck just before moving.
+      if (!canMove(await getTab(tabId))) return false;
       await step('Moving video to preparation window', () => chrome.tabs.move(tabId, { windowId: workspace.windowId, index: -1 }));
       // Selecting a discarded tab in an unfocused window can leave it unloaded.
       // Start its navigation explicitly before activation instead of spending

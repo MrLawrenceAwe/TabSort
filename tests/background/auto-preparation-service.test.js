@@ -1,3 +1,4 @@
+import { hasReadyRemainingTime } from '../../shared/tabs/sort-readiness.js';
 import assert from 'node:assert/strict';
 import test, { afterEach, beforeEach } from 'node:test';
 import { onAutoPreparationTabReplaced, onAutoPreparationWindowRemoved, startAutoPreparation, stopAutoPreparation, stopAndReturnPreparationVideo } from '../../background/auto-preparation/service.js';
@@ -416,4 +417,50 @@ test('Stop releases the window for browsing and the next run removes only stale 
   assert.equal((await startAutoPreparation({ windowId: 1 })).ok, true);
   assert.ok(!h.tabs.has(progress.id));
   assert.ok(h.tabs.has(browsing.id));
+});
+
+async function waitForPhase(phase) {
+  const deadline = Date.now() + 1000;
+  while (getAutoPreparation().phase !== phase && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.equal(getAutoPreparation().phase, phase);
+}
+
+test('Stop during settling leaves the initial sample unavailable for sorting', { timeout: 2000 }, async () => {
+  const h = createPreparationServiceFixture(1);
+  chrome.tabs.sendMessage = async id => ({
+    url: h.tabs.get(id).url, mediaDurationSeconds: 60, positionSeconds: 20, playbackMetricsReady: true,
+  });
+  await startAutoPreparation({ windowId: 1 });
+  await waitForPhase('settling');
+  await stopAutoPreparation();
+  const returned = getMutableTabRecord(1);
+  assert.ok(returned);
+  assert.equal(hasReadyRemainingTime(returned), false);
+  assert.equal(returned.videoDetails.remainingSeconds, null);
+  assert.deepEqual(h.saved, {});
+});
+
+test('placeholder return selects the replacement created by re-discard during Stop', { timeout: 2000 }, async () => {
+  const h = createPreparationServiceFixture(1);
+  h.tabs.get(1).discarded = true;
+  chrome.tabs.reload = async id => { h.tabs.get(id).discarded = false; };
+  chrome.tabs.sendMessage = async () => null;
+  chrome.tabs.discard = async id => {
+    const replacement = { ...h.tabs.get(id), id: 33, discarded: true };
+    h.tabs.delete(id);
+    h.tabs.set(33, replacement);
+    await onAutoPreparationTabReplaced(33, id);
+    return replacement;
+  };
+  let focused;
+  chrome.windows.update = async id => { focused = id; };
+  await startAutoPreparation({ windowId: 1 });
+  await waitForPhase('reading');
+  const placeholder = [...h.tabs.values()].find(tab => tab.url.includes('/placeholder.html?'));
+  await stopAndReturnPreparationVideo(placeholder);
+  assert.equal(h.tabs.get(33).active, true);
+  assert.equal(focused, 1);
+  assert.equal(h.tabs.has(placeholder.id), false);
 });

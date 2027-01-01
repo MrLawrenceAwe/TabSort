@@ -66,7 +66,7 @@ function harness() {
 test('moves only the video and restores its placeholder position/group without activating it', async () => {
   const h = harness();
   await h.workspace.create(1);
-  await h.workspace.moveTabToPreparationWindow(2, 1);
+  await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
   assert.equal(h.tabs.get(2).windowId, 3);
   assert.equal(h.tabs.get(1).active, true);
   const placeholder = h.tabs.get(h.workspace.transfer.placeholderId);
@@ -84,7 +84,7 @@ test('moves only the video and restores its placeholder position/group without a
 test('never moves the current browsing tab', async () => {
   const h = harness();
   await h.workspace.create(1);
-  assert.equal(await h.workspace.moveTabToPreparationWindow(1, 1), false);
+  assert.equal(await h.workspace.moveTabToPreparationWindow(1, 1, h.tabs.get(1).url), false);
   assert.equal(h.workspace.transfer, null);
 });
 
@@ -92,7 +92,7 @@ for (const pinDuringReturn of [false, true]) {
   test(`preserves a video pinned ${pinDuringReturn ? 'while returning' : 'in the preparation window'} instead of regrouping it`, async () => {
     const h = harness();
     await h.workspace.create(1);
-    await h.workspace.moveTabToPreparationWindow(2, 1);
+    await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
     const placeholderId = h.workspace.transfer.placeholderId;
     const move = chrome.tabs.move;
     chrome.tabs.move = async (id, options) => {
@@ -125,7 +125,7 @@ for (const pinDuringReturn of [false, true]) {
 test('a worker restart returns a journaled tab and removes its stale progress page and placeholder', async () => {
   const h = harness();
   await h.workspace.create(1);
-  await h.workspace.moveTabToPreparationWindow(2, 1);
+  await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
   const placeholderId = h.workspace.transfer.placeholderId;
   h.tabs.set(30, { id: 30, windowId: 3, index: 1, url: 'https://example.com', active: false });
   await createPreparationWorkspace().recover();
@@ -139,7 +139,7 @@ test('a worker restart returns a journaled tab and removes its stale progress pa
 test('extension reload clears session storage without losing the return journal or group', async () => {
   const h = harness();
   await h.workspace.create(1);
-  await h.workspace.moveTabToPreparationWindow(2, 1);
+  await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
   h.tabs.delete(h.workspace.transfer.placeholderId);
   // Chrome clears the entire session area on extension reload, not local.
   chrome.storage.session = { get: async () => ({}) };
@@ -153,7 +153,7 @@ test('extension reload clears session storage without losing the return journal 
 test('recovery recreates the original group when a reload removes its sole placeholder', async () => {
   const h = harness();
   await h.workspace.create(1);
-  await h.workspace.moveTabToPreparationWindow(2, 1);
+  await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
   h.tabs.delete(h.workspace.transfer.placeholderId);
   chrome.tabGroups.get = async () => { throw new Error('Group removed'); };
   let restoredGroup;
@@ -168,7 +168,7 @@ test('recovery recreates the original group when a reload removes its sole place
 test('closing the original window leaves the real video in preparation and clears the journal', async () => {
   const h = harness();
   await h.workspace.create(1);
-  await h.workspace.moveTabToPreparationWindow(2, 1);
+  await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
   h.tabs.delete(h.workspace.transfer.placeholderId);
   chrome.windows.get = async () => { throw new Error('No window'); };
   await h.workspace.finishSession();
@@ -180,7 +180,7 @@ test('closing the original window leaves the real video in preparation and clear
 test('closing the preparation video preserves a placeholder with the original URL', async () => {
   const h = harness();
   await h.workspace.create(1);
-  await h.workspace.moveTabToPreparationWindow(2, 1);
+  await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
   const placeholderId = h.workspace.transfer.placeholderId;
   h.tabs.delete(2);
   await h.workspace.finishSession();
@@ -190,7 +190,7 @@ test('closing the preparation video preserves a placeholder with the original UR
 test('a tab moved elsewhere by the user is left there', async () => {
   const h = harness();
   await h.workspace.create(1);
-  await h.workspace.moveTabToPreparationWindow(2, 1);
+  await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
   h.tabs.get(2).windowId = 5;
   await h.workspace.finishSession();
   assert.equal(h.tabs.get(2).windowId, 5);
@@ -200,7 +200,7 @@ test('a tab moved elsewhere by the user is left there', async () => {
 test('Chrome tab replacement updates the recovery journal and returns the replacement', async () => {
   const h = harness();
   await h.workspace.create(1);
-  await h.workspace.moveTabToPreparationWindow(2, 1);
+  await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
   h.tabs.set(22, { ...h.tabs.get(2), id: 22 });
   h.tabs.delete(2);
   await h.workspace.replaceTabId(22, 2);
@@ -221,7 +221,7 @@ test('sleeping grouped tabs are explicitly ungrouped before crossing windows', a
     return move(id, options);
   };
   await h.workspace.create(1);
-  await h.workspace.moveTabToPreparationWindow(2, 1);
+  await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
   assert.ok(h.calls.some(call => call[0] === 'ungroup' && call[1] === 2));
   assert.equal(h.tabs.get(2).discarded, false);
   const wakeIndex = h.calls.findIndex(call => call[0] === 'reload' && call[1] === 2);
@@ -234,7 +234,7 @@ test('sleeping grouped tabs are explicitly ungrouped before crossing windows', a
 test('loaded videos are never reloaded during preparation', async () => {
   const h = harness();
   await h.workspace.create(1);
-  await h.workspace.moveTabToPreparationWindow(2, 1);
+  await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
   assert.equal(h.calls.some(call => call[0] === 'reload'), false);
 });
 
@@ -243,7 +243,7 @@ test('failed wake still allows restoration of the sleeping video', async () => {
   h.tabs.get(2).discarded = true;
   chrome.tabs.reload = async () => { throw new Error('reload failed'); };
   await h.workspace.create(1);
-  await assert.rejects(h.workspace.moveTabToPreparationWindow(2, 1), /Waking sleeping video: reload failed/);
+  await assert.rejects(h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url), /Waking sleeping video: reload failed/);
   await h.workspace.finishSession();
   assert.equal(h.tabs.get(2).windowId, 1);
   assert.equal(h.tabs.get(2).groupId, 7);
@@ -258,7 +258,7 @@ test('failed outward moves restore the video to the source group', async () => {
     return move(id, options);
   };
   await h.workspace.create(1);
-  await assert.rejects(h.workspace.moveTabToPreparationWindow(2, 1), /Moving video to preparation window: group continuity/);
+  await assert.rejects(h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url), /Moving video to preparation window: group continuity/);
   assert.equal(h.tabs.get(2).groupId, -1);
   await h.workspace.finishSession();
   assert.equal(h.tabs.get(2).windowId, 1);
@@ -269,7 +269,7 @@ test('failed outward moves restore the video to the source group', async () => {
 test('a failed group restoration can be retried after the video has already returned', async () => {
   const h = harness();
   await h.workspace.create(1);
-  await h.workspace.moveTabToPreparationWindow(2, 1);
+  await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
   const group = chrome.tabs.group;
   chrome.tabs.group = async () => { throw new Error('temporary group failure'); };
   await assert.rejects(h.workspace.returnTab(), /Restoring video group: temporary group failure/);
@@ -285,7 +285,7 @@ test('mute precedes movement, wake and activation and is restored during recover
   const h = harness();
   h.tabs.get(2).discarded = true;
   await h.workspace.create(1);
-  await h.workspace.moveTabToPreparationWindow(2, 1);
+  await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
   const actions = h.calls.filter(call => call[1] === 2);
   const mute = actions.findIndex(call => call[2]?.muted === true);
   assert.ok(mute >= 0 && mute < actions.findIndex(call => call[0] === 'move'));
@@ -300,10 +300,45 @@ test('preparation preserves existing mutes and subsequent user changes', async (
     const tab = h.tabs.get(2);
     tab.mutedInfo = { muted: initiallyMuted, reason: 'user' };
     await h.workspace.create(1);
-    await h.workspace.moveTabToPreparationWindow(2, 1);
+    await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url);
     if (initiallyMuted) assert.equal(tab.mutedInfo.reason, 'user');
     tab.mutedInfo = { muted: true, reason: 'user' };
     await h.workspace.finishSession();
     assert.deepEqual(tab.mutedInfo, { muted: true, reason: 'user' });
   }
+});
+
+for (const change of [{ active: true }, { pinned: true }, { url: 'https://www.youtube.com/watch?v=other' }]) {
+  test(`skips a tab whose ${Object.keys(change)[0]} changes during mute`, async () => {
+    const h = harness();
+    const update = chrome.tabs.update;
+    chrome.tabs.update = async (id, options) => {
+      const result = await update(id, options);
+      if (options.muted) Object.assign(h.tabs.get(id), change);
+      return result;
+    };
+    await h.workspace.create(1);
+    assert.equal(await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url), false);
+    await h.workspace.returnTab();
+    assert.equal(h.tabs.get(2).windowId, 1);
+    assert.equal(h.tabs.get(2).mutedInfo.muted, false);
+    assert.equal(h.calls.some(([action]) => action === 'ungroup'), false);
+    assert.equal(h.calls.some(([action, id]) => action === 'move' && id === 2), false);
+    assert.equal(h.tabs.has(10), false);
+  });
+}
+
+test('rechecks selection after ungrouping and restores the group in place', async () => {
+  const h = harness();
+  const ungroup = chrome.tabs.ungroup;
+  chrome.tabs.ungroup = async id => {
+    await ungroup(id);
+    h.tabs.get(id).active = true;
+  };
+  await h.workspace.create(1);
+  assert.equal(await h.workspace.moveTabToPreparationWindow(2, 1, h.tabs.get(2).url), false);
+  await h.workspace.returnTab();
+  assert.equal(h.tabs.get(2).active, true);
+  assert.equal(h.tabs.get(2).groupId, 7);
+  assert.equal(h.calls.some(([action, id, options]) => action === 'move' && id === 2 && options.windowId), false);
 });

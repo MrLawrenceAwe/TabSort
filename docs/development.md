@@ -2,24 +2,40 @@
 
 ## Checks and packaging
 
-- `npm run build` bundles and minifies the isolated YouTube content runtime into
-  `dist/content-runtime.js`.
-- `npm test` runs the unit and integration-style Node tests.
-- `npm run lint` checks source lint rules; `node scripts/check-static.mjs` checks
-  JavaScript syntax and local imports, including the bundle.
-  Both share directory exclusions in `scripts/check-scope.mjs` for dependencies,
-  tooling, and local artifacts. Only lint excludes `dist/`.
-- `npm run validate:release` checks version consistency, required worker and popup
-  declarations, and release resources, including local scripts and stylesheets
-  referenced by extension HTML.
-- `npm run test:e2e` launches Chromium with the unpacked extension. Install its
-  browser once with `npx playwright install chromium`.
-- `npm run check` builds and runs all checks, including browser tests.
-- `npm run package` creates `release/tabsort-v<version>.zip`.
+Choose the smallest check that exercises the change. For changes across several
+areas, combine focused checks or use the full suite.
 
-CI checks that the committed bundle matches the build, runs the Chromium suite,
-then uploads the packaged extension. Failed checks upload `test-results/` with
-Playwright traces.
+| Change | Command | Coverage |
+| --- | --- | --- |
+| Documentation, naming or cleanup | `npm run check:static` | Lint, syntax, local imports and release resources |
+| Internal logic | `npm test -- tests/background/auto-preparation-runner.test.js` | Only the specified Node test files. Substitute the files relevant to the change. |
+| General local verification | `npm run check` | Build, static checks and all Node tests |
+| Popup behaviour | `npm run check:popup` | Build, popup and related Node tests, extension smoke and responsiveness browser tests |
+| Auto-Prepare behaviour | `npm run check:prepare` | Build, preparation and related Node tests, browser tests for preparation, recovery and discarded tabs |
+| Major refactor | `npm run check:full` | General verification and all browser tests |
+| Release | `npm run package` | Full suite followed by creation of `release/tabsort-v<version>.zip` |
+
+The first three options run without Chromium. Install the browser once with
+`npx playwright install chromium` for the remaining options. The focused commands
+use temporary profiles. To rerun an individual browser scenario after building,
+use a Playwright filter such as `npm run test:e2e -- sorting.spec.js`.
+`npm run test:e2e` alone runs all browser tests against the existing build.
+
+Use Node tests for queue timing, retries, and races that fixtures can reproduce.
+Reserve browser tests for behaviour that depends on Chromium or communication
+between extension components. For example, the live-stream unit test checks
+player detection. The browser test checks that a run started from the popup
+finishes with the stream skipped and playback paused.
+
+`npm run build` bundles the isolated YouTube runtime into `dist/content-runtime.js`.
+Lint and syntax checks share exclusions in `scripts/check-scope.mjs`. Only lint
+excludes `dist/`. The static check validates the existing bundle without rebuilding it.
+`npm run validate:release` checks versions, worker and popup declarations, and
+resources referenced by the extension.
+
+CI runs the package command once per job, verifies the committed bundle matches
+the build, and uploads the ZIP. Failed checks upload available Playwright traces
+from `test-results/`.
 
 ## Code organisation
 
@@ -166,9 +182,13 @@ ownership again. Individual metric reads are capped at two seconds so a stalled
 script call cannot consume the whole attempt. Initialization and collection share
 the attempt's remaining budget; its expiry cancels the current read and prevents
 starting another operation in that refresh. Stop cancels reads and prevents retries.
+An interrupted attempt clears provisional readings before the tab returns to the
+tracked window so they cannot become sortable.
 
-The workspace moves videos with `moveTabToPreparationWindow()` and returns the
-outstanding video when `finishSession()` clears the recovery journal. Successful
+The workspace checks the expected URL, source window, selection and pin state
+before ungrouping and again immediately before moving a video with
+`moveTabToPreparationWindow(tabId, sourceWindowId, expectedUrl)`.
+`finishSession()` returns any outstanding video and clears the recovery journal. Successful
 completion removes the progress tab; stopping retains it. Placeholder projection
 keeps the moved video visible in browsing-window snapshots.
 
@@ -179,7 +199,8 @@ single-tab group is recreated with its original name, colour, and collapsed stat
 
 The service attempts to discard previously sleeping tabs after preparation unless
 they have been selected or navigated. A failed discard leaves the tab awake; sleeping
-cache entries are saved only after Chrome confirms discard. `hasAutoPreparedTime`
+cache entries are saved only after Chrome confirms discard. If discard replaces
+the tab ID, the placeholder action uses the replacement ID to select the video. `hasAutoPreparedTime`
 allows sleeping tabs' saved readings to remain sortable. Session-cache entries use
 `videoId` and `videoDetails.durationSeconds`. Reloads and updates clear this cache,
 so its reader only needs the current schema.

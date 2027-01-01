@@ -73,8 +73,10 @@ const runner = createAutoPreparationRunner({
     };
   },
   async moveTabToPreparationWindow(tabId, windowId) {
-    setPreparingTabRecord(preparationRecordsById.get(tabId));
-    return workspace.moveTabToPreparationWindow(tabId, windowId);
+    const record = preparationRecordsById.get(tabId);
+    if (!record) return false;
+    setPreparingTabRecord(record);
+    return workspace.moveTabToPreparationWindow(tabId, windowId, record.url);
   },
   async retryTabPreparation(tabId, _windowId, signal) {
     const tab = await getTab(tabId).catch(() => null);
@@ -134,6 +136,9 @@ const runner = createAutoPreparationRunner({
     await silentPlayback.stop();
     await focusRecovery.reset();
     const record = preparationRecordsById.get(tabId);
+    // An interrupted settling period can leave a provisional time on an awake tab.
+    if (!autoPrepared) applyVideoMetricsUnavailable(record);
+    const transfer = workspace.transfer;
     const returned = await workspace.returnTab();
     setPreparingTabRecord(null);
     if (!returned) return;
@@ -150,6 +155,9 @@ const runner = createAutoPreparationRunner({
       const discarded = await chrome.tabs.discard(tabId).catch(() => null);
       if (typeof discarded?.id === 'number' && discarded.discarded === true) {
         tabId = discarded.id;
+        // returnTab cleared the journal, but the placeholder action still holds
+        // this transfer while it waits for Stop to finish.
+        if (transfer) transfer.tabId = tabId;
         if (autoPrepared) await saveAutoPreparedTab({ ...record, id: tabId });
       }
     }

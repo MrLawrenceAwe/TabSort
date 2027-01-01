@@ -203,7 +203,7 @@ test('preparation preserves first, middle and last positions in a multi-tab grou
     await workspace.create(source.id);
     const rounds = [];
     for (const position of [1, 0, 2]) {
-      await workspace.moveTabToPreparationWindow(ids[position], source.id);
+      await workspace.moveTabToPreparationWindow(ids[position], source.id, original[position].url);
       await workspace.returnTab();
       const returned = await Promise.all(ids.map(id => chrome.tabs.get(id)));
       rounds.push({

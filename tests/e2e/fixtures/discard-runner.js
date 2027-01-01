@@ -39,7 +39,7 @@ async function run() {
   const rounds = [];
   try {
     for (const tab of original) {
-      await workspace.moveTabToPreparationWindow(tab.id, source.id);
+      await workspace.moveTabToPreparationWindow(tab.id, source.id, tab.url);
       const awake = await waitLoaded(tab.id);
       await workspace.returnTab();
       const returned = await chrome.tabs.discard(tab.id);
